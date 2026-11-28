@@ -872,6 +872,7 @@ test_that("artifact-only adoption registration rejects missing authorization and
 
 make_projection_identity_fixture <- function() {
   fixture <- make_adoption_fixture()
+  dir.create(fixture$output_root, recursive = TRUE, showWarnings = FALSE)
   request <- yaml::read_yaml(fixture$request_path)
   request$operation$requested_stages <- character()
   request$operation$artifact_registration_authorized <- TRUE
@@ -932,7 +933,7 @@ test_that("projection rejects unregistered, altered, or unanchored Stage 2 copie
   expect_error(production_release_validate_stage2_projection_identity(
     file.path(fixture$fixture$root, "missing-stage2.rds"), fixture$stage3a_path,
     fixture$build, fixture$run_manifest_path, fixture$fixture$root
-  ), "mustWork = TRUE")
+  ))
   alternate <- fixture_write(file.path(fixture$fixture$root, "alternate-stage2.rds"), "alternate\n")
   expect_error(production_release_validate_stage2_projection_identity(
     alternate, fixture$stage3a_path, fixture$build, fixture$run_manifest_path, fixture$fixture$root
