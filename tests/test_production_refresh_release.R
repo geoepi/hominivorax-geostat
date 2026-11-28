@@ -869,3 +869,158 @@ test_that("artifact-only adoption registration rejects missing authorization and
                "request no execution stages")
   expect_false(dir.exists(fixture$output_root))
 })
+
+make_projection_identity_fixture <- function() {
+  fixture <- make_adoption_fixture()
+  dir.create(fixture$output_root, recursive = TRUE, showWarnings = FALSE)
+  request <- yaml::read_yaml(fixture$request_path)
+  request$operation$requested_stages <- character()
+  request$operation$artifact_registration_authorized <- TRUE
+  request$operation$dispatch_authorized <- FALSE
+  yaml::write_yaml(request, fixture$request_path)
+  registration <- production_release_register_adoption_artifacts(fixture$request_path, fixture$root)
+  registry_manifest <- yaml::read_yaml(registration$registry_manifest)
+  build <- list(
+    provenance = list(source_artifact = fixture$artifact_paths$stage2,
+                      source_artifact_sha256 = fixture_hash(fixture$artifact_paths$stage2)),
+    config = list(inputs = list(joint_model_inputs = fixture$artifact_paths$stage2))
+  )
+  run_root <- file.path(fixture$output_root, "20261128_192153_a0465759")
+  metadata_root <- file.path(run_root, "metadata")
+  dir.create(metadata_root, recursive = TRUE)
+  run_manifest_path <- file.path(metadata_root, "run_manifest.yml")
+  artifact_inputs <- lapply(registry_manifest$artifacts, function(record) {
+    record[c("path", "bytes", "sha256", "source_path", "storage_type")]
+  })
+  run_manifest <- list(
+    run_id = basename(run_root), operation_mode = "adopt",
+    refresh_request = list(mode = "adopt", path = fixture$request_path,
+                           sha256 = fixture_hash(fixture$request_path), request_id = request$request_id),
+    artifact_storage = list(policy = registration$storage_policy,
+                            registry_path = registration$registry_path,
+                            registry_manifest = registration$registry_manifest,
+                            registry_manifest_sha256 = registration$registry_manifest_sha256),
+    artifact_inputs = artifact_inputs
+  )
+  yaml::write_yaml(run_manifest, run_manifest_path)
+  list(fixture = fixture, request = request, registration = registration,
+       registry_manifest = registry_manifest, run_manifest = run_manifest,
+       run_manifest_path = run_manifest_path, build = build,
+       stage2_path = registry_manifest$artifacts$stage2$path,
+       stage3a_path = registry_manifest$artifacts$stage3a$path)
+}
+
+test_that("projection accepts a canonical copy only when qualified lineage and registry identity agree", {
+  fixture <- make_projection_identity_fixture()
+  original <- production_release_validate_stage2_projection_identity(
+    fixture$fixture$artifact_paths$stage2, fixture$fixture$artifact_paths$stage3a,
+    fixture$build, repo_root = fixture$fixture$root
+  )
+  expect_identical(original$verification, "DECLARED_PATH_MATCH")
+
+  registered <- production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    run_manifest_path = fixture$run_manifest_path, repo_root = fixture$fixture$root
+  )
+  expect_identical(registered$verification, "REGISTERED_COPY_VERIFIED")
+  expect_identical(registered$historical_source_path, normalizePath(fixture$fixture$artifact_paths$stage2))
+  expect_identical(registered$registered_artifact_path, normalizePath(fixture$stage2_path))
+  expect_identical(registered$stage2_sha256, fixture_hash(fixture$fixture$artifact_paths$stage2))
+})
+
+test_that("projection rejects unregistered, altered, or unanchored Stage 2 copies", {
+  fixture <- make_projection_identity_fixture()
+  expect_error(production_release_validate_stage2_projection_identity(
+    file.path(fixture$fixture$root, "missing-stage2.rds"), fixture$stage3a_path,
+    fixture$build, fixture$run_manifest_path, fixture$fixture$root
+  ))
+  alternate <- fixture_write(file.path(fixture$fixture$root, "alternate-stage2.rds"), "alternate\n")
+  expect_error(production_release_validate_stage2_projection_identity(
+    alternate, fixture$stage3a_path, fixture$build, fixture$run_manifest_path, fixture$fixture$root
+  ), "not the registered qualified artifact")
+
+  writeLines("wrongx artifact\n", fixture$stage2_path)
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "SHA-256 mismatch")
+})
+
+test_that("projection rejects missing registry evidence and incorrect release locations", {
+  fixture <- make_projection_identity_fixture()
+  unlink(fixture$registration$registry_manifest)
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "missing or not a file")
+
+  fixture <- make_projection_identity_fixture()
+  manifest <- yaml::read_yaml(fixture$run_manifest_path)
+  manifest$artifact_storage$registry_path <- file.path(fixture$fixture$output_root, "model_registry", "OTHER_RELEASE")
+  yaml::write_yaml(manifest, fixture$run_manifest_path)
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "wrong release identity")
+})
+
+test_that("projection rejects registry byte mismatches and storage outside canonical roots", {
+  fixture <- make_projection_identity_fixture()
+  registry <- yaml::read_yaml(fixture$registration$registry_manifest)
+  registry$artifacts$stage2$bytes <- as.numeric(registry$artifacts$stage2$bytes) + 1
+  yaml::write_yaml(registry, fixture$registration$registry_manifest)
+  manifest <- yaml::read_yaml(fixture$run_manifest_path)
+  manifest$artifact_storage$registry_manifest_sha256 <- fixture_hash(fixture$registration$registry_manifest)
+  yaml::write_yaml(manifest, fixture$run_manifest_path)
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "Registered stage2 identity")
+
+  fixture <- make_projection_identity_fixture()
+  manifest <- yaml::read_yaml(fixture$run_manifest_path)
+  manifest$artifact_storage$registry_path <- file.path(fixture$fixture$root, "outside-registry")
+  yaml::write_yaml(manifest, fixture$run_manifest_path)
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "outside the canonical model registry")
+})
+
+test_that("legacy run and registry byte counts allow only anchored serialization rounding", {
+  expect_true(production_release_legacy_bytes_compatible(697271350, 697271352))
+  expect_true(production_release_legacy_bytes_compatible(2634681800, 2634681832))
+  expect_false(production_release_legacy_bytes_compatible(697260000, 697271352))
+  expect_false(production_release_legacy_bytes_compatible(2634680000, 2634681832))
+
+  fixture <- make_projection_identity_fixture()
+  manifest <- yaml::read_yaml(fixture$run_manifest_path)
+  manifest$artifact_inputs$stage2$bytes <- manifest$artifact_inputs$stage2$bytes + 1
+  yaml::write_yaml(manifest, fixture$run_manifest_path)
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "Run manifest stage2 identity")
+})
+
+test_that("projection rejects conflicting Stage 3A lineage and missing qualified lineage evidence", {
+  fixture <- make_projection_identity_fixture()
+  bad_build <- fixture$build
+  bad_build$provenance$source_artifact_sha256 <- paste(rep("0", 64L), collapse = "")
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, bad_build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "Stage 3A provenance/configuration does not identify")
+
+  fixture <- make_projection_identity_fixture()
+  request <- yaml::read_yaml(fixture$fixture$request_path)
+  request$adoption$lineage$stage2_to_stage3a_sha256 <- paste(rep("0", 64L), collapse = "")
+  yaml::write_yaml(request, fixture$fixture$request_path)
+  manifest <- yaml::read_yaml(fixture$run_manifest_path)
+  manifest$refresh_request$sha256 <- fixture_hash(fixture$fixture$request_path)
+  yaml::write_yaml(manifest, fixture$run_manifest_path)
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "Adoption lineage checksum does not match")
+})

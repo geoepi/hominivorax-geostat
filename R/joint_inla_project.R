@@ -607,7 +607,7 @@ joint_inla_project_hash_file <- function(path) {
 
 joint_inla_project_write_outputs <- function(reconstruction, prediction, spatial_validation, components,
                                             output_dir, run_id = NULL, overwrite = FALSE,
-                                            input_paths = list(), response_scale = NULL) {
+                                            input_paths = list(), response_scale = NULL, stage2_identity = NULL) {
   if (is.null(run_id)) run_id <- paste0("projection_", format(Sys.time(), "%Y%m%d_%H%M%S"))
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
   weekly_dir <- file.path(output_dir, "weekly")
@@ -661,6 +661,7 @@ joint_inla_project_write_outputs <- function(reconstruction, prediction, spatial
     phase = "Phase 2 post-fit linear-predictor reconstruction and dense-grid projection",
     run_id = run_id, generated_utc = format(Sys.time(), tz = "UTC"), input_paths = input_paths,
     input_sha256 = lapply(input_paths, joint_inla_project_hash_file),
+    stage2_identity = stage2_identity,
     reconstruction = list(audit = reconstruction$audit, pass = reconstruction$pass, method = "named fixed-effect means + mapped random-effect means + sparse SPDE projection", copy_field = "summary.random$tier2_copy_field posterior means projected independently", cattle_rw2 = "summary.random$cattle_q mean multiplied by row cattle_mid_log1p weight"),
     spatial_validation = spatial_validation$audit, prediction_output_validation = prediction$output_validation$audit,
     prediction = list(rows = nrow(predictions), weeks = length(keys), unique_cells = prediction$contract$n_cells, spatial_groups = prediction$contract$spatial_groups, expected_count_generated = prediction$expected_count_generated, fields_tier1 = c("eta1_mean", "tier1_probability_plugin"), fields_tier2 = c("eta2_mean", "tier2_intensity_plugin")),

@@ -654,6 +654,231 @@ production_release_verify_file <- function(path, expected_sha256, expected_bytes
   list(path = normalizePath(path, mustWork = TRUE), bytes = observed_bytes, sha256 = observed_sha)
 }
 
+production_release_legacy_bytes_compatible <- function(recorded_bytes, qualified_bytes) {
+  recorded_bytes <- suppressWarnings(as.numeric(recorded_bytes))
+  qualified_bytes <- suppressWarnings(as.numeric(qualified_bytes))
+  if (length(recorded_bytes) != 1L || length(qualified_bytes) != 1L ||
+      !is.finite(recorded_bytes) || !is.finite(qualified_bytes) || qualified_bytes <= 0) return(FALSE)
+  if (identical(recorded_bytes, qualified_bytes)) return(TRUE)
+  # Immutable legacy run and registry manifests may contain byte counts
+  # serialized at seven or eight significant digits. Accept only that known
+  # rounding when the qualified inventory matches and the file is later
+  # rehashed and checked against its exact current size.
+  rounded <- vapply(7:8, function(digits) {
+    suppressWarnings(as.numeric(format(qualified_bytes, digits = digits, scientific = TRUE, trim = TRUE)))
+  }, numeric(1L))
+  any(recorded_bytes == rounded)
+}
+
+production_release_validate_stage2_projection_identity <- function(stage2_path, stage3a_path, build,
+                                                                    run_manifest_path = NULL, repo_root = getwd()) {
+  if (!is.list(build)) stop("Stage 3A build metadata must be a mapping.", call. = FALSE)
+  supplied_stage2 <- normalizePath(stage2_path, mustWork = TRUE)
+  supplied_stage3a <- normalizePath(stage3a_path, mustWork = TRUE)
+  declared <- c(
+    if (!is.null(build$provenance$source_artifact)) as.character(build$provenance$source_artifact) else character(),
+    if (!is.null(build$config$inputs$joint_model_inputs)) as.character(build$config$inputs$joint_model_inputs) else character()
+  )
+  declared <- unique(declared[!is.na(declared) & nzchar(declared)])
+  declared_paths <- vapply(declared, production_release_resolve_path, character(1L), repo_root = repo_root)
+  direct_matches <- !is.na(declared_paths) & declared_paths == supplied_stage2
+  if (!length(declared_paths) || any(direct_matches)) {
+    historical_source_path <- if (any(direct_matches)) declared_paths[which(direct_matches)[[1L]]] else supplied_stage2
+    return(list(
+      verification = "DECLARED_PATH_MATCH",
+      historical_source_path = historical_source_path,
+      registered_artifact_path = supplied_stage2,
+      stage2_sha256 = as.character(build$provenance$source_artifact_sha256 %||% NA_character_),
+      stage3a_path = supplied_stage3a
+    ))
+  }
+  if (is.null(run_manifest_path) || length(run_manifest_path) != 1L || is.na(run_manifest_path) || !nzchar(run_manifest_path)) {
+    stop("Explicit Stage 2 artifact does not match Stage 3A provenance/configuration and no adopted-run manifest was supplied.", call. = FALSE)
+  }
+
+  production_orchestration_require("yaml")
+  run_manifest_path <- normalizePath(run_manifest_path, mustWork = TRUE)
+  run_manifest <- tryCatch(yaml::read_yaml(run_manifest_path), error = function(error) {
+    stop("Run manifest is invalid: ", conditionMessage(error), call. = FALSE)
+  })
+  if (!is.list(run_manifest) || !identical(as.character(run_manifest$operation_mode), "adopt")) {
+    stop("A registered Stage 2 copy is permitted only for a validated adopted-fit Post-fit run.", call. = FALSE)
+  }
+  refresh <- run_manifest$refresh_request
+  if (!is.list(refresh) || !identical(as.character(refresh$mode), "adopt") ||
+      is.null(refresh$path) || is.null(refresh$sha256) || is.null(refresh$request_id)) {
+    stop("Adopted run manifest lacks its checksummed refresh request identity.", call. = FALSE)
+  }
+  request_path <- production_release_resolve_path(refresh$path, dirname(run_manifest_path))
+  production_release_verify_file(request_path, refresh$sha256, label = "archived adoption request")
+  request <- production_release_read_request(request_path, repo_root)
+  if (!identical(production_release_validate_request(request), "adopt") ||
+      !identical(as.character(request$request_id), as.character(refresh$request_id)) ||
+      !identical(tolower(attr(request, "request_sha256")), tolower(as.character(refresh$sha256)))) {
+    stop("Adopted run manifest does not reconcile to its archived refresh request.", call. = FALSE)
+  }
+  if (!production_release_path_within(run_manifest_path,
+      production_release_canonical_directories(request$output$root)$production_runs)) {
+    stop("Adopted run manifest is outside the requested canonical production_runs root.", call. = FALSE)
+  }
+
+  resolved <- attr(request, "resolved")
+  production_release_verify_file(resolved$configuration, request$configuration$sha256, label = "candidate configuration")
+  production_release_verify_file(resolved$configuration_identity, request$configuration$identity_sha256,
+                                label = "candidate model identity")
+  compatibility <- production_release_configuration_compatibility(request, repo_root)
+  if (!isTRUE(compatibility$matches)) {
+    stop("Candidate configuration does not match the archived adoption request.", call. = FALSE)
+  }
+  production_release_verify_file(resolved$qualification_manifest, request$qualification$evidence_manifest_sha256,
+                                label = "qualification evidence manifest")
+  qualification <- production_release_read_qualification_manifest(resolved$qualification_manifest, repo_root)
+  candidate <- qualification$candidate_model
+  if (!identical(as.character(candidate$model_id), as.character(request$model$candidate_id)) ||
+      !identical(as.character(candidate$proposed_production_id), as.character(request$model$production_id)) ||
+      !identical(as.character(candidate$qualification_status), as.character(request$qualification$status)) ||
+      !identical(as.character(candidate$formula_identity), as.character(request$model$formula_identity)) ||
+      !identical(as.character(candidate$data_release$release_id), as.character(request$data$release_id)) ||
+      !identical(as.character(candidate$data_release$observations_sha256), tolower(as.character(request$data$observations_sha256)))) {
+    stop("Adoption request model identity does not match its checksummed qualification evidence.", call. = FALSE)
+  }
+
+  production_release_verify_file(resolved$artifact_manifest, request$adoption$artifact_manifest_sha256,
+                                label = "qualified artifact inventory")
+  inventory <- utils::read.csv(resolved$artifact_manifest, stringsAsFactors = FALSE, check.names = FALSE)
+  if (!all(c("role", "path", "sha256", "bytes") %in% names(inventory)) || anyDuplicated(inventory$role)) {
+    stop("Qualified artifact inventory is missing required identity columns or has duplicate roles.", call. = FALSE)
+  }
+  inventory$resolved_path <- vapply(inventory$path, production_release_resolve_path,
+                                    character(1L), repo_root = repo_root)
+  stage_rows <- lapply(c("stage1", "stage2", "stage3a"), function(role) production_release_role(inventory, role))
+  names(stage_rows) <- c("stage1", "stage2", "stage3a")
+  stage_codes <- c(stage1 = "1", stage2 = "2", stage3a = "3A")
+  for (role in names(stage_rows)) {
+    row <- stage_rows[[role]]
+    code <- stage_codes[[role]]
+    indexes <- which(vapply(candidate$stages, function(record) identical(as.character(record$stage), code), logical(1L)))
+    qualified <- if (length(indexes) == 1L) candidate$stages[[indexes[[1L]]]] else NULL
+    if (is.null(qualified) || !production_release_is_sha256(row$sha256[[1L]]) ||
+        !is.finite(as.numeric(row$bytes[[1L]])) ||
+        !identical(tolower(as.character(qualified$sha256)), tolower(as.character(row$sha256[[1L]]))) ||
+        !identical(production_release_resolve_path(qualified$path, repo_root), row$resolved_path[[1L]])) {
+      stop("Qualified Stage ", code, " identity does not match its checksummed artifact inventory.", call. = FALSE)
+    }
+  }
+  for (edge in c("stage1_to_stage2_sha256", "stage2_to_stage3a_sha256", "stage3a_to_fit_sha256")) {
+    role <- switch(edge, stage1_to_stage2_sha256 = "stage1", stage2_to_stage3a_sha256 = "stage2", stage3a_to_fit_sha256 = "stage3a")
+    if (!identical(tolower(as.character(request$adoption$lineage[[edge]])),
+                   tolower(as.character(stage_rows[[role]]$sha256[[1L]])))) {
+      stop("Adoption lineage checksum does not match the qualified Stage 1 → Stage 2 → Stage 3A inventory.", call. = FALSE)
+    }
+  }
+
+  source_stage2 <- stage_rows$stage2$resolved_path[[1L]]
+  provenance_stage2 <- production_release_resolve_path(build$provenance$source_artifact %||% NA_character_, repo_root)
+  configuration_stage2 <- production_release_resolve_path(build$config$inputs$joint_model_inputs %||% NA_character_, repo_root)
+  source_artifact_sha <- as.character(build$provenance$source_artifact_sha256 %||% NA_character_)
+  qualified_stage2_sha <- tolower(as.character(stage_rows$stage2$sha256[[1L]]))
+  lineage_stage2_sha <- tolower(as.character(request$adoption$lineage$stage2_to_stage3a_sha256))
+  lineage_checks <- c(
+    provenance_stage2_path = !is.na(provenance_stage2) && identical(provenance_stage2, source_stage2),
+    configuration_stage2_path = !is.na(configuration_stage2) && identical(configuration_stage2, source_stage2),
+    provenance_checksum_valid = production_release_is_sha256(source_artifact_sha),
+    provenance_checksum_matches_inventory = production_release_is_sha256(source_artifact_sha) &&
+      identical(tolower(source_artifact_sha), qualified_stage2_sha),
+    request_lineage_matches_provenance = production_release_is_sha256(source_artifact_sha) &&
+      identical(lineage_stage2_sha, tolower(source_artifact_sha))
+  )
+  if (!all(lineage_checks)) {
+    stop("Stage 3A provenance/configuration does not identify the qualified Stage 2 artifact; failed checks: ",
+         paste(names(lineage_checks)[!lineage_checks], collapse = ", "), call. = FALSE)
+  }
+
+  identity <- yaml::read_yaml(resolved$configuration_identity)
+  if (!identical(as.character(identity$model$identifier), as.character(request$model$candidate_id)) ||
+      !identical(as.character(identity$model$specification_revision), as.character(request$model$specification_id)) ||
+      !identical(as.character(identity$model$frozen_specification_reference),
+                 as.character(candidate$formula_reference$path))) {
+    stop("Registered Stage 2 lineage has a different model specification identity.", call. = FALSE)
+  }
+
+  canonical <- production_release_canonical_directories(request$output$root)
+  storage <- run_manifest$artifact_storage
+  if (!is.list(storage)) stop("Adopted run manifest lacks registered artifact storage metadata.", call. = FALSE)
+  expected_registry <- file.path(canonical$model_registry, as.character(request$model$production_id))
+  registry_path <- production_release_resolve_path(storage$registry_path, repo_root)
+  if (!identical(registry_path, normalizePath(expected_registry, mustWork = FALSE)) || !dir.exists(registry_path)) {
+    stop("Registered model release path is outside the canonical model registry or has the wrong release identity.", call. = FALSE)
+  }
+  expected_registry_manifest <- file.path(registry_path, "registry-manifest.yml")
+  registry_manifest_path <- production_release_resolve_path(storage$registry_manifest, repo_root)
+  if (!identical(registry_manifest_path, normalizePath(expected_registry_manifest, mustWork = FALSE))) {
+    stop("Registered artifact manifest path does not match the canonical model release.", call. = FALSE)
+  }
+  registry_manifest_verified <- production_release_verify_file(
+    registry_manifest_path, storage$registry_manifest_sha256, label = "registered artifact manifest")
+  registry_manifest <- tryCatch(yaml::read_yaml(registry_manifest_path), error = function(error) {
+    stop("Registered artifact manifest is invalid: ", conditionMessage(error), call. = FALSE)
+  })
+  registry_fields <- c("schema_version", "storage_policy", "canonical_production_root", "created_at_utc", "artifacts")
+  production_release_assert_fields(registry_manifest, registry_fields, registry_fields, "registered artifact manifest")
+  if (!identical(as.integer(registry_manifest$schema_version), 2L) ||
+      !as.character(registry_manifest$storage_policy) %in% c("copy", "mixed_reference_and_copy") ||
+      !identical(production_release_resolve_path(registry_manifest$canonical_production_root, repo_root), canonical$production_runs) ||
+      !is.list(registry_manifest$artifacts)) {
+    stop("Registered artifact manifest does not describe the requested canonical production root.", call. = FALSE)
+  }
+
+  run_artifacts <- run_manifest$artifact_inputs
+  verified <- list()
+  for (role in c("stage2", "stage3a")) {
+    qualified <- stage_rows[[role]]
+    record <- registry_manifest$artifacts[[role]]
+    run_record <- run_artifacts[[role]]
+    required_record_fields <- c("path", "bytes", "sha256", "source_path", "storage_type")
+    production_release_assert_fields(record, required_record_fields, required_record_fields,
+                                     paste0("registered artifact manifest.", role))
+    if (!is.list(run_record) || !all(required_record_fields %in% names(run_record))) {
+      stop("Adopted run manifest lacks the registered ", role, " identity.", call. = FALSE)
+    }
+    registry_file <- production_release_resolve_path(record$path, repo_root)
+    if (!identical(registry_file, normalizePath(file.path(registry_path, role, basename(qualified$resolved_path[[1L]])), mustWork = FALSE)) ||
+        !production_release_path_within(registry_file, registry_path) ||
+        !identical(production_release_resolve_path(record$source_path, repo_root), qualified$resolved_path[[1L]]) ||
+        !identical(tolower(as.character(record$sha256)), tolower(as.character(qualified$sha256[[1L]]))) ||
+        !production_release_legacy_bytes_compatible(record$bytes, qualified$bytes[[1L]]) ||
+        !identical(as.character(record$storage_type), "copy")) {
+      stop("Registered ", role, " identity does not match the qualified source inventory.", call. = FALSE)
+    }
+    if (!identical(production_release_resolve_path(run_record$path, repo_root), registry_file) ||
+        !identical(production_release_resolve_path(run_record$source_path, repo_root), qualified$resolved_path[[1L]]) ||
+        !identical(tolower(as.character(run_record$sha256)), tolower(as.character(qualified$sha256[[1L]]))) ||
+        !production_release_legacy_bytes_compatible(run_record$bytes, qualified$bytes[[1L]])) {
+      stop("Run manifest ", role, " identity does not match the registered qualified artifact.", call. = FALSE)
+    }
+    verified[[role]] <- production_release_verify_file(registry_file, qualified$sha256[[1L]],
+                                                        qualified$bytes[[1L]], paste0("registered ", role))
+  }
+  if (!identical(supplied_stage2, verified$stage2$path) ||
+      !identical(supplied_stage3a, verified$stage3a$path)) {
+    stop("Explicit Stage 2 or Stage 3A path is not the registered qualified artifact.", call. = FALSE)
+  }
+  list(
+    verification = "REGISTERED_COPY_VERIFIED",
+    historical_source_path = source_stage2,
+    registered_artifact_path = verified$stage2$path,
+    stage2_sha256 = verified$stage2$sha256,
+    stage2_bytes = verified$stage2$bytes,
+    stage3a_path = verified$stage3a$path,
+    stage3a_sha256 = verified$stage3a$sha256,
+    registry_path = registry_path,
+    registry_manifest_path = registry_manifest_verified$path,
+    registry_manifest_sha256 = registry_manifest_verified$sha256,
+    model_release_id = as.character(request$model$production_id),
+    model_specification_id = as.character(request$model$specification_id)
+  )
+}
+
 production_release_role <- function(inventory, role, required = TRUE) {
   hit <- which(inventory$role == role)
   if (length(hit) != 1L) {
