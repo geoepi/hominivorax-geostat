@@ -62,7 +62,11 @@ copy only after rechecking the archived request, qualification inventory,
 Stage 1 → Stage 2 → Stage 3A lineage, model identity, registry-manifest
 checksum, exact registered file sizes, and artifact SHA-256 values. The
 original Stage 3A provenance is preserved. Ordinary runs retain the direct
-source-path validation behavior.
+source-path validation behavior. Legacy immutable manifests may serialize
+large byte counts to seven or eight significant digits; this rounding is
+accepted only against the checksum-pinned qualified inventory, and the
+registered files are still checked against their exact byte counts and SHA-256
+values before projection proceeds.
 
 Any mismatch between the Slurm launch commit and fit metadata runtime commit
 blocks adoption. A completion-time Git revision does not replace the source

@@ -654,19 +654,20 @@ production_release_verify_file <- function(path, expected_sha256, expected_bytes
   list(path = normalizePath(path, mustWork = TRUE), bytes = observed_bytes, sha256 = observed_sha)
 }
 
-production_release_registry_bytes_compatible <- function(registry_bytes, qualified_bytes) {
-  registry_bytes <- suppressWarnings(as.numeric(registry_bytes))
+production_release_legacy_bytes_compatible <- function(recorded_bytes, qualified_bytes) {
+  recorded_bytes <- suppressWarnings(as.numeric(recorded_bytes))
   qualified_bytes <- suppressWarnings(as.numeric(qualified_bytes))
-  if (length(registry_bytes) != 1L || length(qualified_bytes) != 1L ||
-      !is.finite(registry_bytes) || !is.finite(qualified_bytes) || qualified_bytes <= 0) return(FALSE)
-  if (identical(registry_bytes, qualified_bytes)) return(TRUE)
-  # Immutable legacy registry manifests may contain byte counts serialized at
-  # eight significant digits. Accept only that known rounding when the current
-  # artifact and the independently qualified inventory match the exact size.
+  if (length(recorded_bytes) != 1L || length(qualified_bytes) != 1L ||
+      !is.finite(recorded_bytes) || !is.finite(qualified_bytes) || qualified_bytes <= 0) return(FALSE)
+  if (identical(recorded_bytes, qualified_bytes)) return(TRUE)
+  # Immutable legacy run and registry manifests may contain byte counts
+  # serialized at seven or eight significant digits. Accept only that known
+  # rounding when the qualified inventory matches and the file is later
+  # rehashed and checked against its exact current size.
   rounded <- vapply(7:8, function(digits) {
     suppressWarnings(as.numeric(format(qualified_bytes, digits = digits, scientific = TRUE, trim = TRUE)))
   }, numeric(1L))
-  any(registry_bytes == rounded)
+  any(recorded_bytes == rounded)
 }
 
 production_release_validate_stage2_projection_identity <- function(stage2_path, stage3a_path, build,
@@ -845,14 +846,14 @@ production_release_validate_stage2_projection_identity <- function(stage2_path, 
         !production_release_path_within(registry_file, registry_path) ||
         !identical(production_release_resolve_path(record$source_path, repo_root), qualified$resolved_path[[1L]]) ||
         !identical(tolower(as.character(record$sha256)), tolower(as.character(qualified$sha256[[1L]]))) ||
-        !production_release_registry_bytes_compatible(record$bytes, qualified$bytes[[1L]]) ||
+        !production_release_legacy_bytes_compatible(record$bytes, qualified$bytes[[1L]]) ||
         !identical(as.character(record$storage_type), "copy")) {
       stop("Registered ", role, " identity does not match the qualified source inventory.", call. = FALSE)
     }
     if (!identical(production_release_resolve_path(run_record$path, repo_root), registry_file) ||
         !identical(production_release_resolve_path(run_record$source_path, repo_root), qualified$resolved_path[[1L]]) ||
         !identical(tolower(as.character(run_record$sha256)), tolower(as.character(qualified$sha256[[1L]]))) ||
-        !identical(as.numeric(run_record$bytes), as.numeric(qualified$bytes[[1L]]))) {
+        !production_release_legacy_bytes_compatible(run_record$bytes, qualified$bytes[[1L]])) {
       stop("Run manifest ", role, " identity does not match the registered qualified artifact.", call. = FALSE)
     }
     verified[[role]] <- production_release_verify_file(registry_file, qualified$sha256[[1L]],

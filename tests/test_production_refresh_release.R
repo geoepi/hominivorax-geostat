@@ -987,6 +987,22 @@ test_that("projection rejects registry byte mismatches and storage outside canon
   ), "outside the canonical model registry")
 })
 
+test_that("legacy run and registry byte counts allow only anchored serialization rounding", {
+  expect_true(production_release_legacy_bytes_compatible(697271350, 697271352))
+  expect_true(production_release_legacy_bytes_compatible(2634681800, 2634681832))
+  expect_false(production_release_legacy_bytes_compatible(697260000, 697271352))
+  expect_false(production_release_legacy_bytes_compatible(2634680000, 2634681832))
+
+  fixture <- make_projection_identity_fixture()
+  manifest <- yaml::read_yaml(fixture$run_manifest_path)
+  manifest$artifact_inputs$stage2$bytes <- manifest$artifact_inputs$stage2$bytes + 1
+  yaml::write_yaml(manifest, fixture$run_manifest_path)
+  expect_error(production_release_validate_stage2_projection_identity(
+    fixture$stage2_path, fixture$stage3a_path, fixture$build,
+    fixture$run_manifest_path, fixture$fixture$root
+  ), "Run manifest stage2 identity")
+})
+
 test_that("projection rejects conflicting Stage 3A lineage and missing qualified lineage evidence", {
   fixture <- make_projection_identity_fixture()
   bad_build <- fixture$build
