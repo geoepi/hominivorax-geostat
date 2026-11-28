@@ -939,7 +939,7 @@ test_that("projection rejects unregistered, altered, or unanchored Stage 2 copie
     alternate, fixture$stage3a_path, fixture$build, fixture$run_manifest_path, fixture$fixture$root
   ), "not the registered qualified artifact")
 
-  writeLines("alter artifact\n", fixture$stage2_path)
+  writeLines("wrongx artifact\n", fixture$stage2_path)
   expect_error(production_release_validate_stage2_projection_identity(
     fixture$stage2_path, fixture$stage3a_path, fixture$build,
     fixture$run_manifest_path, fixture$fixture$root
@@ -975,7 +975,7 @@ test_that("projection rejects registry byte mismatches and storage outside canon
   expect_error(production_release_validate_stage2_projection_identity(
     fixture$stage2_path, fixture$stage3a_path, fixture$build,
     fixture$run_manifest_path, fixture$fixture$root
-  ), "registered stage2 identity")
+  ), "Registered stage2 identity")
 
   fixture <- make_projection_identity_fixture()
   manifest <- yaml::read_yaml(fixture$run_manifest_path)
