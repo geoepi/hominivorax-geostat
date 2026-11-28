@@ -774,13 +774,20 @@ production_release_validate_stage2_projection_identity <- function(stage2_path, 
   }
 
   source_stage2 <- stage_rows$stage2$resolved_path[[1L]]
-  if (length(declared_paths) != 2L || any(is.na(declared_paths)) || any(declared_paths != source_stage2) ||
-      !production_release_is_sha256(build$provenance$source_artifact_sha256) ||
-      !identical(tolower(as.character(build$provenance$source_artifact_sha256)),
-                 tolower(as.character(stage_rows$stage2$sha256[[1L]]))) ||
-      !identical(tolower(as.character(request$adoption$lineage$stage2_to_stage3a_sha256)),
-                 tolower(as.character(build$provenance$source_artifact_sha256)))) {
-    stop("Stage 3A provenance/configuration does not identify the qualified Stage 2 artifact.", call. = FALSE)
+  source_artifact_sha <- as.character(build$provenance$source_artifact_sha256 %||% NA_character_)
+  qualified_stage2_sha <- tolower(as.character(stage_rows$stage2$sha256[[1L]]))
+  lineage_stage2_sha <- tolower(as.character(request$adoption$lineage$stage2_to_stage3a_sha256))
+  lineage_checks <- c(
+    declared_stage2_paths = length(declared_paths) == 2L && !any(is.na(declared_paths)) && all(declared_paths == source_stage2),
+    provenance_checksum_valid = production_release_is_sha256(source_artifact_sha),
+    provenance_checksum_matches_inventory = production_release_is_sha256(source_artifact_sha) &&
+      identical(tolower(source_artifact_sha), qualified_stage2_sha),
+    request_lineage_matches_provenance = production_release_is_sha256(source_artifact_sha) &&
+      identical(lineage_stage2_sha, tolower(source_artifact_sha))
+  )
+  if (!all(lineage_checks)) {
+    stop("Stage 3A provenance/configuration does not identify the qualified Stage 2 artifact; failed checks: ",
+         paste(names(lineage_checks)[!lineage_checks], collapse = ", "), call. = FALSE)
   }
 
   identity <- yaml::read_yaml(resolved$configuration_identity)
