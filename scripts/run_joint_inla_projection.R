@@ -10,12 +10,14 @@ flag <- function(name) paste0("--", name) %in% args
 
 repo_root <- normalizePath(option("repo-root", getwd()), mustWork = TRUE)
 source(file.path(repo_root, "R", "production_orchestration.R"))
+source(file.path(repo_root, "R", "production_refresh_release.R"))
 source(file.path(repo_root, "R", "joint_inla_extract.R"))
 source(file.path(repo_root, "R", "joint_inla_project.R"))
 
 build_path <- option("build", file.path(repo_root, "outputs", "joint_inla", "joint_inla_build.rds"))
 fit_path <- option("fit", file.path(repo_root, "outputs", "joint_inla_fit", "joint_model_fit.rds"))
 run_id <- option("run-id", paste0("projection_", format(Sys.time(), "%Y%m%d_%H%M%S")))
+run_manifest_path <- option("run-manifest")
 output_dir <- option("output-dir", file.path(dirname(fit_path), paste0("prediction_projection_", run_id)))
 expected_rows_arg <- option("expected-rows")
 expected_weeks_arg <- option("expected-weeks")
@@ -54,18 +56,9 @@ stage2_path <- stage2_candidates[file.exists(stage2_candidates)][1L]
 if (is.na(stage2_path) || !length(stage2_path)) {
   stop("Unable to resolve the Stage 2 artifact from --stage2 or Stage 3A provenance/configuration.")
 }
-declared_stage2 <- c(
-  if (!is.null(build$provenance$source_artifact)) as.character(build$provenance$source_artifact) else character(),
-  if (!is.null(build$config$inputs$joint_model_inputs)) as.character(build$config$inputs$joint_model_inputs) else character()
+stage2_identity <- production_release_validate_stage2_projection_identity(
+  stage2_path, build_path, build, run_manifest_path = run_manifest_path, repo_root = repo_root
 )
-declared_stage2 <- declared_stage2[nzchar(declared_stage2)]
-if (!is.null(option("stage2")) && length(declared_stage2)) {
-  supplied_norm <- normalizePath(option("stage2"), mustWork = TRUE)
-  declared_norm <- normalizePath(declared_stage2[file.exists(declared_stage2)], mustWork = TRUE)
-  if (length(declared_norm) && !any(vapply(declared_norm, identical, logical(1L), supplied_norm))) {
-    stop("Explicit Stage 2 artifact does not reconcile to Stage 3A provenance/configuration: ", supplied_norm)
-  }
-}
 stage2 <- readRDS(stage2_path)
 
 fitted_values <- joint_inla_extract_fitted_values(build, fit_artifact, stage2)
@@ -121,7 +114,7 @@ paths <- joint_inla_project_write_outputs(
   reconstruction, prediction, spatial_validation, components, output_dir,
   run_id = run_id, overwrite = overwrite,
   input_paths = list(build = build_path, fit = fit_path, stage2 = stage2_path),
-  response_scale = response_scale
+  response_scale = response_scale, stage2_identity = stage2_identity
 )
 
 admin_audit_path <- file.path(output_dir, paste0("prediction_admin_support_audit_", run_id, ".csv"))

@@ -54,6 +54,16 @@ partial metadata can pass only when the missing Stage 1 edge is independently
 recoverable from the checksummed Stage 2 configuration and Stage 1 audit; that
 limitation is retained in the run manifest.
 
+An adopted Post-fit run may execute from registered copies of the qualified
+Stage 2 and Stage 3A artifacts. Their registry paths can differ from the
+historical source paths recorded when Stage 3A was built. Projection records
+both `historical_source_path` and `registered_artifact_path`; it accepts the
+copy only after rechecking the archived request, qualification inventory,
+Stage 1 → Stage 2 → Stage 3A lineage, model identity, registry-manifest
+checksum, exact registered file sizes, and artifact SHA-256 values. The
+original Stage 3A provenance is preserved. Ordinary runs retain the direct
+source-path validation behavior.
+
 Any mismatch between the Slurm launch commit and fit metadata runtime commit
 blocks adoption. A completion-time Git revision does not replace the source
 revision recorded at launch. A blocking validation result leaves Post-fit

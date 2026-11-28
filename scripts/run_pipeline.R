@@ -275,6 +275,7 @@ stage_postfit <- function(contract, fit_job_id = "not-under-scheduler") {
     ))
     run_command(file.path(repo_root, "scripts", "run_joint_inla_projection.R"), c(
       eq("repo-root", repo_root), eq("build", build), eq("fit", fit), eq("stage2", stage2),
+      eq("run-manifest", file.path(contract$paths$metadata, "run_manifest.yml")),
       eq("run-id", contract$run_id), eq("output-dir", contract$paths$projection),
       eq("expected-rows", dims$prediction_rows), eq("expected-weeks", dims$modeled_weeks),
       eq("expected-groups", dims$groups$quarter_groups),
