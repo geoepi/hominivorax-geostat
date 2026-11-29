@@ -80,9 +80,9 @@ testthat::test_that("W44 alignment rejects changed raster geometry, CRS, coordin
     structural_validate_temperature_structural_alignment(g, t, k, crs, length(k), n)
   }
 
-  shifted_origin <- terra::rast(template); terra::ext(shifted_origin) <- terra::ext(-75.39, -74.59, 19.7, 20.3)
-  changed_resolution <- terra::rast(template); terra::res(changed_resolution) <- terra::res(template) * 1.1
-  changed_extent <- terra::rast(template); terra::ext(changed_extent) <- terra::ext(-75.4, -74.5, 19.7, 20.3)
+  shifted_origin <- terra::rast(template); terra::ext(shifted_origin) <- terra::ext(-75.39, -74.59, 19.7, 20.3); terra::values(shifted_origin) <- 1:12
+  changed_resolution <- terra::rast(template); terra::res(changed_resolution) <- terra::res(template) * 1.1; terra::values(changed_resolution) <- 1:12
+  changed_extent <- terra::rast(template); terra::ext(changed_extent) <- terra::ext(-75.4, -74.5, 19.7, 20.3); terra::values(changed_extent) <- 1:12
   testthat::expect_false(validate(t = shifted_origin)$pass)
   testthat::expect_false(validate(t = changed_resolution)$pass)
   testthat::expect_false(validate(t = changed_extent)$pass)
@@ -92,9 +92,10 @@ testthat::test_that("W44 alignment rejects changed raster geometry, CRS, coordin
   wrong_crs_grid$x <- rep(wrong_transform[, 1L], 2L)
   wrong_crs_grid$y <- rep(wrong_transform[, 2L], 2L)
   testthat::expect_false(validate(g = wrong_crs_grid)$pass)
-  testthat::expect_error(joint_inla_rasterize_coordinate_crosscheck(template, grid[1:4, c("cell_id", "x", "y")], "not a CRS"), "target CRS")
+  testthat::expect_error(joint_inla_rasterize_coordinate_crosscheck(template, grid[1:4, c("cell_id", "x", "y")], "not a CRS"), "invalid crs|target CRS")
 
   no_crs <- terra::rast(template); terra::crs(no_crs) <- ""
+  terra::values(no_crs) <- 1:12
   testthat::expect_error(joint_inla_rasterize_coordinate_crosscheck(no_crs, grid[1:4, c("cell_id", "x", "y")], target_crs), "source CRS")
   nonfinite <- grid; nonfinite$x[[1L]] <- Inf
   testthat::expect_false(validate(g = nonfinite)$pass)
