@@ -302,6 +302,8 @@ testthat::test_that("dynamic RPI calibration is same-week, masked-stack, and rep
   )
   calibration <- postfit_reporting_dynamic_rpi_calibration(stack, observations, c("2024-W01", "2024-W02", "2024-W03"), .10)
   testthat::expect_equal(calibration$threshold, .4)
+  testthat::expect_true(is.finite(calibration$threshold))
+  testthat::expect_equal(calibration$cut_quant, .10)
   testthat::expect_equal(calibration$metrics$total_observations, 5L)
   testthat::expect_equal(calibration$metrics$outside_modeled_horizon, 1L)
   testthat::expect_equal(calibration$metrics$unsupported_or_ocean, 1L)
@@ -309,6 +311,22 @@ testthat::test_that("dynamic RPI calibration is same-week, masked-stack, and rep
   testthat::expect_true(identical(calibration$source_product, "structural_potential_abundance_temp_masked"))
   rpi <- postfit_reporting_calc_rpi_at_threshold(stack, calibration$threshold)
   testthat::expect_true(all(is.finite(terra::values(rpi$stability_class, mat = FALSE))[1:2]))
+  testthat::expect_error(postfit_reporting_calc_rpi_at_threshold(stack, NA_real_), "finite numeric value")
+  testthat::expect_error(postfit_reporting_calc_rpi_at_threshold(stack, Inf), "finite numeric value")
+  testthat::expect_error(
+    postfit_reporting_dynamic_rpi_calibration(stack, data.frame(date = "2024-01-03"), c("2024-W01", "2024-W02", "2024-W03")),
+    "projected x and y"
+  )
+  no_pairs <- observations[0, , drop = FALSE]
+  testthat::expect_error(
+    postfit_reporting_dynamic_rpi_calibration(stack, no_pairs, c("2024-W01", "2024-W02", "2024-W03")),
+    "No finite same-week masked structural predictions"
+  )
+  rpi_audit <- postfit_reporting_rpi_audit(
+    "masked_structural_potential_abundance", observed_source = tempfile(),
+    time_span_weeks = 3L, cut_quant = .10
+  )
+  testthat::expect_equal(rpi_audit$parameters$cut_quant, .10)
 })
 
 testthat::test_that("canonical RPI cartography uses the reference palette and projected boundary", {
