@@ -93,7 +93,7 @@ if (!is.null(full_potential_root) && dir.exists(full_potential_root)) {
     if (terra::nlyr(full_potential) != expected_weeks) stop("Accepted full potential-abundance stack does not match the dynamic modeled-week count.")
   }
 }
-intersection <- if (!is.null(full_potential)) structural_observation_intersection_audit(observations$data, template, full_potential) else data.frame(
+intersection <- if (!is.null(full_potential)) structural_observation_intersection_audit(observations$data, template, full_potential, target_crs = target_crs) else data.frame(
   total = nrow(observations$data), inside_extent = NA_integer_, outside_extent = NA_integer_, supported = NA_integer_,
   unsupported = NA_integer_, finite_potential_extraction = NA_integer_, stringsAsFactors = FALSE
 )
@@ -178,7 +178,9 @@ utils::write.csv(full_intensity_summary, file.path(output_root, "qa", "full_vs_s
 utils::write.csv(do.call(rbind, written), file.path(output_root, "metadata", "structural_raster_manifest.csv"), row.names = FALSE, na = "")
 
 if (!is.null(full_potential)) {
-  full_threshold_values <- as.matrix(terra::extract(full_potential, terra::vect(observations$data, geom = c("x", "y"), crs = terra::crs(full_potential)))[, -1L, drop = FALSE])
+  full_threshold_observations <- structural_transform_observations_to_raster_crs(observations$data, full_potential, target_crs)
+  full_threshold_points <- terra::vect(full_threshold_observations, geom = c("x", "y"), crs = terra::crs(full_potential))
+  full_threshold_values <- as.matrix(terra::extract(full_potential, full_threshold_points)[, -1L, drop = FALSE])
   canonical_threshold <- as.numeric(stats::quantile(as.numeric(full_threshold_values), .10, na.rm = TRUE, names = FALSE))
   accepted_rpi_threshold <- if (!is.null(accepted_rpi_metadata_path) && file.exists(accepted_rpi_metadata_path)) as.numeric(readRDS(accepted_rpi_metadata_path)$threshold) else NA_real_
   canonical_threshold_pass <- is.finite(accepted_rpi_threshold) && abs(canonical_threshold - accepted_rpi_threshold) <= 1e-8
@@ -191,17 +193,18 @@ utils::write.csv(canonical_threshold_audit, file.path(output_root, "qa", "canoni
 
 grDevices::png(file.path(output_root, "figures", "observation_locations_supported_domain.png"), width = 1600, height = 1200, res = 150)
 terra::plot(template, main = "Authoritative observations and accepted raster support", axes = TRUE)
-graphics::points(observations$data$x, observations$data$y, pch = 16, cex = .35, col = grDevices::adjustcolor("black", .35))
+plot_observations <- structural_transform_observations_to_raster_crs(observations$data, template, target_crs)
+graphics::points(plot_observations$x, plot_observations$y, pch = 16, cex = .35, col = grDevices::adjustcolor("black", .35))
 grDevices::dev.off()
 
 same_week_status <- "BLOCKED_TEMPERATURE_THRESHOLD_REQUIRED"
 if (!is.null(temperature_threshold)) {
   masked_stack <- terra::rast(sort(unlist(masked_written)))
-  same_week <- structural_same_week_extract(observations$data, masked_stack, week_keys)
+  same_week <- structural_same_week_extract(observations$data, masked_stack, week_keys, target_crs = target_crs)
   utils::write.csv(same_week, file.path(output_root, "qa", "same_week_structural_masked_extraction.csv"), row.names = FALSE, na = "")
   candidates <- as.numeric(stats::quantile(as.numeric(terra::values(masked_stack, mat = FALSE)), probs = seq(.05, .95, length.out = 9L), na.rm = TRUE, names = FALSE))
   sensitivity_thresholds <- if (is.finite(canonical_threshold)) unique(c(canonical_threshold, candidates)) else candidates
-  sensitivity <- structural_rpi_threshold_sensitivity(masked_stack, observations$data, sensitivity_thresholds)
+  sensitivity <- structural_rpi_threshold_sensitivity(masked_stack, observations$data, sensitivity_thresholds, target_crs = target_crs)
   utils::write.csv(sensitivity, file.path(output_root, "qa", "rpi_threshold_sensitivity.csv"), row.names = FALSE)
   same_week_status <- "COMPLETED"
 }

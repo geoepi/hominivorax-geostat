@@ -171,7 +171,7 @@ native_summary <- data.frame(
 utils::write.csv(mask_audit, file.path(output_root, "qa", "temperature_mask_weekly_audit.csv"), row.names = FALSE)
 utils::write.csv(native_summary, file.path(output_root, "qa", "masked_structural_native_summary.csv"), row.names = FALSE)
 
-same_week <- structural_same_week_extract(observations$data, masked_stack, week_keys)
+same_week <- structural_same_week_extract(observations$data, masked_stack, week_keys, target_crs = target_crs)
 same_week$masked_to_zero <- same_week$matched & is.finite(same_week$extracted_value) & same_week$extracted_value == 0
 same_week$finite_nonzero <- is.finite(same_week$extracted_value) & same_week$extracted_value > 0
 same_week_metrics <- data.frame(
@@ -182,13 +182,14 @@ same_week_metrics <- data.frame(
   masked_to_zero = sum(same_week$masked_to_zero),
   finite_nonzero_paired_predictions = sum(same_week$finite_nonzero), stringsAsFactors = FALSE
 )
-paired_values <- same_week$extracted_value[is.finite(same_week$extracted_value)]
-paired_quantiles <- structural_paired_quantiles(paired_values)
-paired_quantile_table <- data.frame(probability = c(.05, .10, .25, .50, .75, .90, .95), value = as.numeric(paired_quantiles), stringsAsFactors = FALSE)
-paired_threshold <- as.numeric(paired_quantiles[[2L]])
-utils::write.csv(same_week, file.path(output_root, "qa", "same_week_masked_structural_extraction.csv"), row.names = FALSE)
-utils::write.csv(same_week_metrics, file.path(output_root, "qa", "same_week_masked_structural_metrics.csv"), row.names = FALSE)
-utils::write.csv(paired_quantile_table, file.path(output_root, "qa", "same_week_masked_quantiles.csv"), row.names = FALSE)
+calibration <- structural_persist_same_week_calibration(
+  same_week, same_week_metrics, file.path(output_root, "qa"),
+  probabilities = c(.05, .10, .25, .50, .75, .90, .95), overwrite = overwrite
+)
+paired_values <- calibration$paired_values
+paired_quantiles <- calibration$quantiles
+paired_quantile_table <- calibration$quantile_table
+paired_threshold <- calibration$threshold
 
 count_candidates <- intersect(c("count", "n", "abundance", "cases", "case_count", "Yi"), names(observations$data))
 count_column <- if (length(count_candidates)) count_candidates[[1L]] else NA_character_
@@ -271,7 +272,7 @@ thermal_sensitivity <- lapply(thermal_cutoffs, function(cutoff) {
   }
   candidate_stack <- structural_stack
   terra::values(candidate_stack) <- candidate_matrix
-  candidate_same_week <- structural_same_week_extract(observations$data, candidate_stack, week_keys)
+  candidate_same_week <- structural_same_week_extract(observations$data, candidate_stack, week_keys, target_crs = target_crs)
   candidate_threshold <- as.numeric(structural_paired_quantiles(candidate_same_week$extracted_value[is.finite(candidate_same_week$extracted_value)], .10))
   candidate_rpi <- structural_rpi_from_threshold(candidate_stack, candidate_threshold)
   candidate_latitude <- latitude_summary(candidate_rpi$classes)

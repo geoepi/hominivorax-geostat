@@ -233,6 +233,13 @@ test_that("Atlas runtime identity and preflight guard are explicit", {
   expect_identical(runtime$module_profile, "atlas-r44-spatial-v1")
   expect_identical(runtime$platform, "atlas")
   expect_identical(runtime$preflight, "PASS")
+  expect_true(length(runtime$inla_version) == 1L)
+  expect_true(all(c("sf", "terra", "units") %in% names(runtime$geospatial_package_versions)))
+  if (requireNamespace("INLA", quietly = TRUE)) {
+    expect_identical(runtime$inla_version, as.character(utils::packageVersion("INLA")))
+  } else {
+    expect_true(is.na(runtime$inla_version))
+  }
   expect_true(all(c("udunits/2.2.28", "gdal/3.8.5", "r/4.4.3") %in% runtime$modules))
   expect_silent(production_orchestration_assert_runtime_preflight("submit"))
   Sys.unsetenv("ATLAS_RUNTIME_PREFLIGHT")
@@ -328,4 +335,65 @@ test_that("validation inventory records blocking, warning, and provenance policy
   expect_true(any(inventory$check_name == "theta_compatibility" & inventory$proposed_severity == "BLOCKING"))
   expect_true(any(inventory$check_name == "dic_waic_comparison" & inventory$proposed_severity == "WARNING"))
   expect_true(any(inventory$check_name == "artifact_shas" & inventory$proposed_severity == "PROVENANCE"))
+})
+
+
+test_that("successful Post-fit terminal state records completion and adopted stage semantics", {
+  root <- file.path(tempdir(), paste0("postfit-success-state-", Sys.getpid()))
+  dir.create(root, recursive = TRUE)
+  contract <- list(
+    operation_mode = "adopt", overall_status = "SUBMITTED",
+    prepare_gate_status = "NOT_RUN", fit_gate_status = "NOT_RUN", postfit_gate_status = "NOT_RUN",
+    job_ids = list(postfit = "21364342"), paths = list(metadata = root),
+    adoption_validation = list(outcome = "PASS_WITH_WARNINGS"),
+    repository = list(git_commit = "test-commit"), run_id = "successful-adopted-postfit",
+    chime_execution_id = NA_character_, administrative_support_policy = "zero_mean",
+    dynamic_dimensions = list(modeled_weeks = 252L, supported_cells = 15904L, prediction_rows = 4007808L),
+    dynamic_rpi_threshold = 0, final_reporting_path = file.path(root, "reporting"),
+    warning_count = 1L
+  )
+  contract <- production_orchestration_set_stage_terminal_state(contract, "postfit", "PASS_WITH_WARNINGS")
+  contract$final_summary_path <- production_orchestration_write_final_summary(contract)
+  manifest_path <- file.path(root, "run_manifest.yml")
+  production_orchestration_write_manifest(contract, manifest_path)
+  manifest <- production_orchestration_read_manifest(manifest_path)
+  summary <- yaml::read_yaml(manifest$final_summary_path)
+  expect_identical(manifest$overall_status, "PASS_WITH_WARNINGS")
+  expect_identical(manifest$postfit_gate_status, "PASS_WITH_WARNINGS")
+  expect_identical(manifest$execution_state, "ADOPTED_POSTFIT_COMPLETE")
+  expect_identical(summary$stages$prepare, "NOT_EXECUTED_BY_THIS_RUN")
+  expect_identical(summary$stages$fit, "NOT_EXECUTED_BY_THIS_RUN")
+  expect_identical(summary$stages$postfit, "PASS_WITH_WARNINGS")
+})
+
+test_that("failed Post-fit terminal state finalizes manifest and preserves stage provenance", {
+  root <- file.path(tempdir(), paste0("postfit-failed-state-", Sys.getpid()))
+  dir.create(root, recursive = TRUE)
+  contract <- list(
+    operation_mode = "adopt", overall_status = "SUBMITTED",
+    prepare_gate_status = "NOT_RUN", fit_gate_status = "NOT_RUN", postfit_gate_status = "NOT_RUN",
+    job_ids = list(postfit = "21364123"), paths = list(metadata = root),
+    adoption_validation = list(outcome = "PASS_WITH_WARNINGS", source_fit_job_id = "21355414"),
+    artifact_inputs = list(fit = list(path = "preserved-fit.rds", sha256 = "fit-sha")),
+    repository = list(git_commit = "test-commit"), run_id = "failed-adopted-postfit"
+  )
+  failure <- simpleError("Same-week paired values contain no finite predictions.")
+  production_orchestration_write_status(contract, "postfit", "FAIL", error = failure, job_id = "21364123")
+  contract <- production_orchestration_set_stage_terminal_state(
+    contract, "postfit", "FAIL", error = failure, job_id = "21364123"
+  )
+  manifest_path <- file.path(root, "run_manifest.yml")
+  production_orchestration_write_manifest(contract, manifest_path)
+  manifest <- production_orchestration_read_manifest(manifest_path)
+  stage <- production_orchestration_read_manifest(file.path(root, "status_postfit.yml"))
+  expect_identical(manifest$overall_status, "FAIL")
+  expect_identical(manifest$postfit_gate_status, "FAIL")
+  expect_identical(manifest$execution_state, "ADOPTED_POSTFIT_FAILED")
+  expect_identical(manifest$stage_failure$reason, conditionMessage(failure))
+  expect_identical(manifest$stage_failure$job_id, "21364123")
+  expect_identical(manifest$job_ids$postfit, "21364123")
+  expect_identical(manifest$adoption_validation$source_fit_job_id, "21355414")
+  expect_identical(stage$status, "FAIL")
+  expect_identical(stage$job_id, "21364123")
+  expect_identical(stage$error, conditionMessage(failure))
 })

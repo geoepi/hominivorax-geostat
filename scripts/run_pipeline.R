@@ -340,14 +340,20 @@ stage_postfit <- function(contract, fit_job_id = "not-under-scheduler") {
     contract$dynamic_rpi_threshold <- as.numeric(threshold_artifact$threshold_value)
     contract$final_reporting_path <- normalizePath(contract$paths$reporting, mustWork = TRUE)
     contract <- record_gate(contract, production_gate_postfit(contract, dims))
-    contract$execution_state <- if (identical(contract$operation_mode, "adopt")) "ADOPTED_POSTFIT_COMPLETE" else "PIPELINE_COMPLETE"
+    contract <- production_orchestration_set_stage_terminal_state(contract, "postfit", contract$postfit_gate_status)
     contract$final_summary_path <- production_orchestration_write_final_summary(contract)
     production_orchestration_write_manifest(contract)
     if (!is.null(contract$refresh_request$document)) contract$release_manifest <- production_release_write_model_manifest(contract)
     production_orchestration_write_status(contract, "postfit", if (identical(contract$postfit_gate_status, "PASS_WITH_WARNINGS")) "WARNING" else "PASS", start_time = start, input_artifact = fit, output_artifact = threshold_path)
     invisible(contract)
   }, error = function(error) {
-    production_orchestration_write_status(contract, "postfit", "FAIL", start_time = start, input_artifact = fit, error = error)
+    end_time <- Sys.time()
+    job_id <- Sys.getenv("SLURM_JOB_ID", unset = contract$job_ids$postfit %||% "not-under-scheduler")
+    production_orchestration_write_status(contract, "postfit", "FAIL", start_time = start, end_time = end_time,
+      input_artifact = fit, error = error, job_id = job_id)
+    contract <- production_orchestration_set_stage_terminal_state(contract, "postfit", "FAIL",
+      error = error, job_id = job_id, end_time = end_time)
+    production_orchestration_write_manifest(contract)
     stop(error)
   })
 }
