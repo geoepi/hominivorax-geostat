@@ -87,6 +87,7 @@ outputs/preprocessing_demo/
 !/scripts/submit_full_pipeline.sh
 !/scripts/assess_c1_effects.R
 !/scripts/validate_original_refresh_stage1_reuse.R
+!/scripts/validate_temperature_structural_alignment.R
 !/scripts/check_original_refresh_stage3a.R
 !/scripts/compare_c1_original_refresh_holdouts.R
 !/scripts/extract_original_refresh_summaries.R
