@@ -96,7 +96,7 @@ testthat::test_that("W44 alignment rejects changed raster geometry, CRS, coordin
 
   no_crs <- terra::rast(template); terra::crs(no_crs) <- ""
   terra::values(no_crs) <- 1:12
-  testthat::expect_error(joint_inla_rasterize_coordinate_crosscheck(no_crs, grid[1:4, c("cell_id", "x", "y")], target_crs), "source CRS")
+  testthat::expect_error(joint_inla_rasterize_coordinate_crosscheck(no_crs, grid[1:4, c("cell_id", "x", "y")], target_crs), "source CRS is missing")
   nonfinite <- grid; nonfinite$x[[1L]] <- Inf
   testthat::expect_false(validate(g = nonfinite)$pass)
   testthat::expect_false(validate(n = 5L)$pass)

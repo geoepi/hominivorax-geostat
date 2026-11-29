@@ -247,9 +247,17 @@ joint_inla_rasterize_coordinate_crosscheck <- function(template, cell_coordinate
   if (!is.data.frame(cell_coordinates) || !nrow(cell_coordinates)) stop("Coordinate cross-check requires non-empty cell coordinates.")
   if (length(tolerance) != 1L || !is.finite(tolerance) || tolerance < 0) stop("Coordinate cross-check tolerance must be one finite non-negative value.")
   ids <- joint_inla_rasterize_validate_cell_ids(cell_coordinates$cell_id, template)
-  source_crs <- sf::st_crs(terra::crs(template, proj = TRUE))
+  source_crs_value <- terra::crs(template, proj = TRUE)
+  if (is.null(source_crs_value) || !length(source_crs_value) || is.na(source_crs_value[[1L]]) || !nzchar(source_crs_value[[1L]])) {
+    stop("Raster-template source CRS is missing.")
+  }
+  source_crs <- tryCatch(sf::st_crs(source_crs_value), error = function(e) {
+    stop("Raster-template source CRS is invalid: ", conditionMessage(e), call. = FALSE)
+  })
   if (is.na(source_crs)) stop("Raster-template source CRS is missing or invalid.")
-  target <- sf::st_crs(target_crs)
+  target <- tryCatch(sf::st_crs(target_crs), error = function(e) {
+    stop("Prediction target CRS is invalid: ", conditionMessage(e), call. = FALSE)
+  })
   if (is.na(target)) stop("Prediction target CRS is missing or invalid.")
   original <- terra::xyFromCell(template, ids)
   source <- sf::st_as_sf(data.frame(cell_id = ids, x = original[, 1L], y = original[, 2L]),
