@@ -147,18 +147,82 @@ structural_reconstruction_metrics <- function(full_eta, structural_eta, tier2_fi
   )
 }
 
-structural_validate_temperature_alignment <- function(grid, expected_weeks, expected_cells, variable = "mintemp") {
+structural_validate_temperature_alignment <- function(grid, expected_weeks, expected_cells, variable = "mintemp",
+                                                      expected_week_keys = NULL) {
   if (!is.data.frame(grid) || !variable %in% names(grid)) stop("Temperature alignment source is missing: ", variable)
   required <- c("epiyear", "epiweek", "cell_id", variable)
   if (!all(required %in% names(grid))) stop("Temperature alignment requires: ", paste(required, collapse = ", "))
   week_key <- paste(as.integer(grid$epiyear), sprintf("W%02d", as.integer(grid$epiweek)), sep = "-")
   counts <- table(week_key)
   finite <- is.finite(as.numeric(grid[[variable]]))
+  duplicate_week_cell <- anyDuplicated(paste(week_key, grid$cell_id, sep = "|")) > 0L
+  week_order_match <- is.null(expected_week_keys) || identical(as.character(expected_week_keys), unique(week_key))
   list(
-    pass = length(counts) == as.integer(expected_weeks) && all(as.integer(counts) == as.integer(expected_cells)) && all(finite),
+    pass = length(counts) == as.integer(expected_weeks) && all(as.integer(counts) == as.integer(expected_cells)) &&
+      all(finite) && !duplicate_week_cell && week_order_match,
     variable = variable, weeks = length(counts), cells_per_week = sort(unique(as.integer(counts))),
-    missing_values = sum(!finite), duplicate_week_cell = anyDuplicated(paste(week_key, grid$cell_id, sep = "|")) > 0L,
+    missing_values = sum(!finite), duplicate_week_cell = duplicate_week_cell,
+    week_order_match = week_order_match, observed_week_keys = unique(week_key),
     source = "Stage 2 prediction_grid; model-aligned weekly covariate"
+  )
+}
+
+structural_validate_temperature_structural_alignment <- function(grid, template, structural_week_keys,
+                                                                  target_crs, expected_weeks = length(structural_week_keys),
+                                                                  expected_cells = NULL, variable = "mintemp",
+                                                                  tolerance = 1e-7) {
+  required <- c("epiyear", "epiweek", "cell_id", "x", "y", variable)
+  if (!is.data.frame(grid) || !all(required %in% names(grid))) {
+    stop("CRS-aware temperature/structural alignment requires: ", paste(required, collapse = ", "))
+  }
+  structural_week_keys <- as.character(structural_week_keys)
+  if (!length(structural_week_keys) || anyNA(structural_week_keys) || anyDuplicated(structural_week_keys)) {
+    stop("Structural week keys must be non-empty, non-missing, and unique.")
+  }
+  if (is.null(expected_cells)) expected_cells <- length(unique(grid$cell_id))
+  expected_weeks <- as.integer(expected_weeks)
+  expected_cells <- as.integer(expected_cells)
+  if (length(expected_weeks) != 1L || is.na(expected_weeks) || expected_weeks < 1L ||
+      length(expected_cells) != 1L || is.na(expected_cells) || expected_cells < 1L) {
+    stop("Expected week and supported-cell counts must be positive integers.")
+  }
+
+  week_key <- paste(as.integer(grid$epiyear), sprintf("W%02d", as.integer(grid$epiweek)), sep = "-")
+  temperature <- structural_validate_temperature_alignment(
+    grid, expected_weeks, expected_cells, variable, expected_week_keys = structural_week_keys
+  )
+  cells <- unique(grid[c("cell_id", "x", "y")])
+  cell_count_match <- nrow(cells) == expected_cells
+  row_count_match <- nrow(grid) == expected_weeks * expected_cells
+  coordinate <- tryCatch(
+    joint_inla_rasterize_coordinate_crosscheck(
+      template, cells[order(as.integer(cells$cell_id)), , drop = FALSE], target_crs, tolerance
+    ),
+    error = function(e) e
+  )
+  coordinate_summary <- if (inherits(coordinate, "error")) NULL else coordinate$summary
+  coordinate_match <- !is.null(coordinate_summary) && isTRUE(coordinate_summary$pass[[1L]])
+  cell_ids_valid <- !inherits(coordinate, "error")
+  predicates <- c(
+    week_count = length(unique(week_key)) == expected_weeks && length(structural_week_keys) == expected_weeks,
+    week_order = isTRUE(temperature$week_order_match),
+    supported_cell_count = cell_count_match,
+    rows_per_week = row_count_match && all(as.integer(table(week_key)) == expected_cells),
+    unique_week_cell_pairs = !isTRUE(temperature$duplicate_week_cell),
+    finite_temperature = temperature$missing_values == 0L,
+    template_cell_identity = cell_ids_valid,
+    transformed_coordinate_alignment = coordinate_match
+  )
+  failed <- names(predicates)[!predicates]
+  list(
+    pass = !length(failed), predicates = predicates, failed_predicates = failed,
+    weeks = length(unique(week_key)), expected_weeks = expected_weeks,
+    cells = nrow(cells), expected_cells = expected_cells, rows = nrow(grid),
+    temperature = temperature, coordinate = coordinate,
+    coordinate_error = if (inherits(coordinate, "error")) conditionMessage(coordinate) else NULL,
+    source_crs = if (is.null(coordinate_summary)) terra::crs(template, proj = TRUE) else coordinate_summary$source_crs[[1L]],
+    target_crs = if (is.null(coordinate_summary)) as.character(target_crs) else coordinate_summary$target_crs[[1L]],
+    transformation = "sf::st_transform", tolerance = tolerance
   )
 }
 

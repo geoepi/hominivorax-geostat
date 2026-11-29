@@ -243,28 +243,68 @@ joint_inla_rasterize_coordinate_crosscheck <- function(template, cell_coordinate
   joint_inla_rasterize_require(c("terra", "sf"))
   required <- c("cell_id", "x", "y")
   if (!all(required %in% names(cell_coordinates))) stop("Coordinate cross-check requires cell_id, x, and y.")
+  if (!inherits(template, "SpatRaster") || terra::nlyr(template) != 1L) stop("Coordinate cross-check requires a single-layer raster template.")
+  if (!is.data.frame(cell_coordinates) || !nrow(cell_coordinates)) stop("Coordinate cross-check requires non-empty cell coordinates.")
+  if (length(tolerance) != 1L || !is.finite(tolerance) || tolerance < 0) stop("Coordinate cross-check tolerance must be one finite non-negative value.")
   ids <- joint_inla_rasterize_validate_cell_ids(cell_coordinates$cell_id, template)
-  original <- terra::xyFromCell(template, ids)
+  source_crs <- sf::st_crs(terra::crs(template, proj = TRUE))
+  if (is.na(source_crs)) stop("Raster-template source CRS is missing or invalid.")
   target <- sf::st_crs(target_crs)
-  if (is.na(target)) stop("Prediction coordinate CRS is missing or invalid.")
+  if (is.na(target)) stop("Prediction target CRS is missing or invalid.")
+  original <- terra::xyFromCell(template, ids)
   source <- sf::st_as_sf(data.frame(cell_id = ids, x = original[, 1L], y = original[, 2L]),
-                         coords = c("x", "y"), crs = terra::crs(template, proj = TRUE), remove = FALSE)
+                         coords = c("x", "y"), crs = source_crs, remove = FALSE)
   transformed <- sf::st_transform(source, target)
   expected <- sf::st_coordinates(transformed)
   observed_x <- as.numeric(cell_coordinates$x)
   observed_y <- as.numeric(cell_coordinates$y)
+  if (length(observed_x) != length(ids) || length(observed_y) != length(ids)) stop("Coordinate cross-check coordinate lengths do not match cell IDs.")
   dx <- expected[, 1L] - observed_x
   dy <- expected[, 2L] - observed_y
+  coordinate_error <- pmax(abs(dx), abs(dy))
+  mismatch <- !is.finite(dx) | !is.finite(dy) | coordinate_error > tolerance
+  finite_error <- coordinate_error[is.finite(coordinate_error)]
+  maximum_absolute_difference <- if (length(finite_error) == length(coordinate_error)) max(finite_error) else Inf
+  first_mismatch <- which(mismatch)
   summary <- data.frame(
     n = length(ids), mean_absolute_x_difference = mean(abs(dx)), mean_absolute_y_difference = mean(abs(dy)),
-    maximum_absolute_x_difference = max(abs(dx)), maximum_absolute_y_difference = max(abs(dy)),
-    tolerance = tolerance, pass = max(abs(dx)) <= tolerance && max(abs(dy)) <= tolerance,
+    maximum_absolute_x_difference = if (all(is.finite(dx))) max(abs(dx)) else Inf,
+    maximum_absolute_y_difference = if (all(is.finite(dy))) max(abs(dy)) else Inf,
+    maximum_absolute_difference = maximum_absolute_difference, mismatched_cells = sum(mismatch),
+    first_mismatching_cell_ids = paste(head(ids[first_mismatch], 5L), collapse = ","),
+    source_crs = as.character(source_crs$input), target_crs = as.character(target$input),
+    transformation = "sf::st_transform", tolerance = tolerance, pass = !any(mismatch),
     stringsAsFactors = FALSE
   )
   details <- data.frame(cell_id = ids, expected_x = expected[, 1L], expected_y = expected[, 2L],
                         observed_x = observed_x, observed_y = observed_y, dx = dx, dy = dy,
+                        absolute_coordinate_error = coordinate_error, mismatch = mismatch,
                         stringsAsFactors = FALSE)
   list(summary = summary, details = details)
+}
+
+joint_inla_rasterize_resolve_prediction_crs <- function(stage2, source_model_inputs = character(),
+                                                       stage2_path = NULL, repo_root = getwd()) {
+  target_crs <- stage2$joint_model_config$study$projected_crs %||% stage2$configuration$study$projected_crs
+  provenance_source <- "Stage 2 configuration"
+  if (is.null(target_crs) || !length(target_crs) || is.na(target_crs[[1L]]) || !nzchar(as.character(target_crs[[1L]]))) {
+    if (!length(source_model_inputs)) {
+      source_model_inputs <- c(stage2$provenance$source_model_inputs,
+                               stage2$preprocessing_metadata$source_model_inputs)
+    }
+    source_model_inputs <- unique(joint_inla_rasterize_path_values(source_model_inputs))
+    source_model_inputs <- vapply(source_model_inputs, joint_inla_rasterize_resolve_path, character(1L),
+                                  bases = unique(c(if (!is.null(stage2_path)) dirname(stage2_path), repo_root, getwd())))
+    if (!length(source_model_inputs) || !file.exists(source_model_inputs[[1L]])) {
+      stop("Prediction coordinate CRS could not be recovered from Stage 1/Stage 2 provenance.")
+    }
+    source_object <- readRDS(source_model_inputs[[1L]])
+    target_crs <- source_object$configuration$study$projected_crs %||% source_object$study$projected_crs
+    provenance_source <- source_model_inputs[[1L]]
+  }
+  target <- sf::st_crs(target_crs)
+  if (is.na(target)) stop("Prediction coordinate CRS is missing or invalid in Stage 1/Stage 2 provenance.")
+  list(crs = target_crs, source = provenance_source, crs_text = as.character(target$input))
 }
 
 joint_inla_rasterize_stats <- function(values) {
@@ -452,12 +492,8 @@ joint_inla_rasterize_run <- function(phase2_dir,
                                                                  stringsAsFactors = FALSE)
   }
   if (is.null(phase2_cell_coordinates) || !length(all_cell_ids)) stop("No Phase 2 cell support was recovered.")
-  target_crs <- stage2$joint_model_config$study$projected_crs %||% stage2$configuration$study$projected_crs
-  if (is.null(target_crs) && length(provenance$source_model_inputs)) {
-    source_object <- readRDS(provenance$source_model_inputs[[1L]])
-    target_crs <- source_object$configuration$study$projected_crs %||% source_object$study$projected_crs
-  }
-  if (is.null(target_crs)) stop("Prediction coordinate CRS could not be recovered from Stage 1/Stage 2 provenance.")
+  target_crs_info <- joint_inla_rasterize_resolve_prediction_crs(stage2, provenance$source_model_inputs)
+  target_crs <- target_crs_info$crs
   coordinate <- joint_inla_rasterize_coordinate_crosscheck(template, phase2_cell_coordinates[order(phase2_cell_coordinates$cell_id), , drop = FALSE], target_crs, coordinate_tolerance)
   if (!isTRUE(coordinate$summary$pass[[1L]])) stop("Coordinate cross-check found material cell-location discrepancies.")
 

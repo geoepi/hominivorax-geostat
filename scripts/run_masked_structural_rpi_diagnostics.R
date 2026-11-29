@@ -59,37 +59,83 @@ week_keys <- sub("^structural_potential_abundance_y([0-9]{4})_w([0-9]{2})\\.tif$
 expected_weeks <- if (is.null(expected_weeks_arg)) length(week_keys) else as.integer(expected_weeks_arg)
 if (length(expected_weeks) != 1L || is.na(expected_weeks) || expected_weeks < 1L || length(week_keys) != expected_weeks || anyDuplicated(week_keys)) stop("Structural stack does not match the dynamic modeled-week contract.")
 
+template <- terra::rast(structural_files[[1L]])
+raster_geometry_matches <- vapply(structural_files, function(path) {
+  joint_inla_rasterize_geometry_equal(terra::rast(path), template)
+}, logical(1L))
+if (!all(raster_geometry_matches)) {
+  mismatched_paths <- structural_files[!raster_geometry_matches]
+  stop("Temperature/structural support alignment failed; failing_predicate=structural_raster_geometry; ",
+       "compared_raster_count=", length(structural_files), "; mismatched_raster_count=", length(mismatched_paths),
+       "; first_mismatching_paths=", paste(head(mismatched_paths, 5L), collapse = ","),
+       "; template_path=", structural_files[[1L]])
+}
 structural_stack <- terra::rast(structural_files)
-template <- structural_stack[[1L]]
-target_crs <- terra::crs(template, proj = TRUE)
+target_crs_info <- tryCatch(
+  joint_inla_rasterize_resolve_prediction_crs(stage2, stage2_path = stage2_path),
+  error = function(e) stop(
+    "Temperature/structural support alignment failed; failing_predicate=target_crs_provenance; ",
+    "stage2_path=", stage2_path, "; structural_template_path=", structural_files[[1L]],
+    "; source_crs=", terra::crs(template, proj = TRUE), "; target_crs=unresolved",
+    "; transformation=sf::st_transform; compared_cell_count=", length(unique(stage2$prediction_grid$cell_id)),
+    "; mismatched_cell_count=NA; maximum_absolute_coordinate_difference=NA; tolerance=1e-7",
+    "; first_mismatching_cell_ids=; coordinate_error=", conditionMessage(e)
+  )
+)
+target_crs <- target_crs_info$crs
 observations <- structural_read_authoritative_observations(observation_path, target_crs, coordinate_source, source_crs)
 if (!identical(observations$provenance$coordinate_source, "lonlat")) stop("This diagnostic requires authoritative lon/lat observations.")
 
 cells <- unique(grid[c("cell_id", "x", "y")])
 expected_cells <- if (is.null(expected_cells_arg)) nrow(cells) else as.integer(expected_cells_arg)
-if (length(expected_cells) != 1L || is.na(expected_cells) || expected_cells < 1L || nrow(cells) != expected_cells || nrow(grid) != expected_weeks * expected_cells) stop("Stage 2 support does not match the dynamic modeled-week and supported-cell contract.")
-ids <- as.integer(cells$cell_id)
-if (any(!is.finite(ids)) || any(ids < 1L | ids > terra::ncell(template))) stop("Stage 2 cell IDs do not map to the structural raster template.")
-template_xy <- terra::xyFromCell(template, ids)
-geometry_error <- max(c(abs(template_xy[, 1L] - as.numeric(cells$x)), abs(template_xy[, 2L] - as.numeric(cells$y))))
-stage2_crs <- stage2$joint_model_config$study$projected_crs %||% stage2$configuration$study$projected_crs
-crs_compatible <- is.null(stage2_crs) || isTRUE(tryCatch(sf::st_crs(stage2_crs) == sf::st_crs(target_crs), error = function(e) FALSE))
+if (length(expected_cells) != 1L || is.na(expected_cells) || expected_cells < 1L) stop("Expected supported-cell count must be a positive integer.")
 grid_week <- paste(as.integer(grid$epiyear), sprintf("W%02d", as.integer(grid$epiweek)), sep = "-")
-if (!identical(week_keys, unique(grid_week))) stop("Structural stack week labels do not match Stage 2 temporal support.")
+temperature_variable <- "mintemp"
+alignment_check <- structural_validate_temperature_structural_alignment(
+  grid, template, week_keys, target_crs, expected_weeks, expected_cells,
+  variable = temperature_variable, tolerance = 1e-7
+)
+coordinate_summary <- if (is.null(alignment_check$coordinate) || inherits(alignment_check$coordinate, "error")) {
+  NULL
+} else alignment_check$coordinate$summary
+geometry_error <- if (is.null(coordinate_summary)) Inf else coordinate_summary$maximum_absolute_difference[[1L]]
+crs_compatible <- !is.null(coordinate_summary)
+if (!isTRUE(alignment_check$pass)) {
+  mismatch_count <- if (is.null(coordinate_summary)) NA_integer_ else coordinate_summary$mismatched_cells[[1L]]
+  first_mismatch <- if (is.null(coordinate_summary)) "" else coordinate_summary$first_mismatching_cell_ids[[1L]]
+  stop(
+    "Temperature/structural support alignment failed; failing_predicate(s)=",
+    paste(alignment_check$failed_predicates, collapse = ","),
+    "; stage2_path=", stage2_path, "; structural_template_path=", structural_files[[1L]],
+    "; source_crs=", alignment_check$source_crs, "; target_crs=", alignment_check$target_crs,
+    "; transformation=", alignment_check$transformation,
+    "; compared_cell_count=", alignment_check$cells,
+    "; mismatched_cell_count=", mismatch_count,
+    "; maximum_absolute_coordinate_difference=", geometry_error,
+    "; tolerance=", alignment_check$tolerance,
+    "; first_mismatching_cell_ids=", first_mismatch,
+    if (!is.null(alignment_check$coordinate_error)) paste0("; coordinate_error=", alignment_check$coordinate_error) else ""
+  )
+}
+ids <- as.integer(cells$cell_id)
 week_rows <- lapply(week_keys, function(key) which(grid_week == key))
 names(week_rows) <- week_keys
-temperature_variable <- "mintemp"
 temperature_audit <- structural_validate_temperature_alignment(grid, length(week_keys), nrow(cells), temperature_variable)
 alignment <- list(
   weeks = length(week_keys), expected_weeks = expected_weeks, cells = nrow(cells), expected_cells = expected_cells,
-  week_labels_match = identical(week_keys, unique(grid_week)), crs_compatible = crs_compatible,
-  supported_geometry_compatible = is.finite(geometry_error) && geometry_error <= 1e-7,
-  geometry_max_absolute_difference = geometry_error, no_missing_temperature = temperature_audit$missing_values == 0L,
-  no_silent_temporal_recycling = !temperature_audit$duplicate_week_cell, pass = length(week_keys) == expected_weeks &&
-    nrow(cells) == expected_cells && isTRUE(temperature_audit$pass) && isTRUE(crs_compatible) &&
-    is.finite(geometry_error) && geometry_error <= 1e-7 && !temperature_audit$duplicate_week_cell
+  week_labels_match = isTRUE(alignment_check$temperature$week_order_match), crs_compatible = crs_compatible,
+  supported_geometry_compatible = is.finite(geometry_error) && geometry_error <= alignment_check$tolerance,
+  geometry_max_absolute_difference = geometry_error,
+  coordinate_mismatched_cells = if (is.null(coordinate_summary)) NA_integer_ else coordinate_summary$mismatched_cells[[1L]],
+  first_mismatching_cell_ids = if (is.null(coordinate_summary)) "" else coordinate_summary$first_mismatching_cell_ids[[1L]],
+  transformation = alignment_check$transformation, source_crs = alignment_check$source_crs, target_crs = alignment_check$target_crs,
+  source_crs_provenance = target_crs_info$source, tolerance = alignment_check$tolerance,
+  structural_raster_geometry_matches = sum(raster_geometry_matches), structural_raster_geometry_count = length(raster_geometry_matches),
+  no_missing_temperature = alignment_check$temperature$missing_values == 0L,
+  no_silent_temporal_recycling = !alignment_check$temperature$duplicate_week_cell,
+  stage2_path = stage2_path, structural_template_path = structural_files[[1L]],
+  pass = isTRUE(alignment_check$pass) && all(raster_geometry_matches)
 )
-if (!isTRUE(alignment$pass)) stop("Temperature/structural support alignment failed.")
 
 structural_matrix <- terra::values(structural_stack, mat = TRUE)
 support_structural <- structural_matrix[ids, seq_len(terra::nlyr(structural_stack)), drop = FALSE]
