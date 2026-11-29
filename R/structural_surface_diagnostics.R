@@ -88,16 +88,17 @@ structural_coordinate_audit <- function(observations, provenance) {
   )
 }
 
-structural_observation_intersection_audit <- function(observations, template, potential_stack = NULL) {
+structural_observation_intersection_audit <- function(observations, template, potential_stack = NULL, target_crs = NULL) {
   structural_require("terra")
   if (!inherits(template, "SpatRaster")) template <- terra::rast(template)
   if (!all(c("x", "y") %in% names(observations))) stop("Projected observations must contain x and y columns.")
-  xy <- observations[, c("x", "y"), drop = FALSE]
+  extraction_observations <- structural_transform_observations_to_raster_crs(observations, template, target_crs)
+  xy <- extraction_observations[, c("x", "y"), drop = FALSE]
   ext <- terra::ext(template)
   inside_extent <- xy$x >= ext$xmin & xy$x <= ext$xmax & xy$y >= ext$ymin & xy$y <= ext$ymax
   cell <- rep(NA_integer_, nrow(xy)); cell[inside_extent] <- terra::cellFromXY(template, xy[inside_extent, , drop = FALSE])
   supported <- rep(FALSE, nrow(xy))
-  supported[inside_extent] <- !is.na(terra::extract(template, xy[inside_extent, , drop = FALSE])[, 2L])
+  supported[inside_extent] <- is.finite(terra::extract(template, xy[inside_extent, , drop = FALSE])[, 2L])
   finite_potential <- rep(NA, nrow(xy))
   if (!is.null(potential_stack)) {
     if (!inherits(potential_stack, "SpatRaster")) potential_stack <- terra::rast(potential_stack)
@@ -244,10 +245,78 @@ structural_paired_quantiles <- function(values, probabilities = c(.05, .10, .25,
   stats::quantile(values[is.finite(values)], probs = probabilities, names = FALSE, type = 7)
 }
 
+structural_write_csv_atomic <- function(data, path, overwrite = FALSE) {
+  if (!is.data.frame(data)) stop("CSV diagnostic output must be a data frame.")
+  parent <- dirname(path)
+  if (!dir.exists(parent)) stop("CSV diagnostic output directory does not exist: ", parent)
+  if (file.exists(path) && !isTRUE(overwrite)) stop("Refusing to overwrite diagnostic output: ", path)
+  temporary <- tempfile(pattern = paste0(".", basename(path), "-"), tmpdir = parent, fileext = ".tmp")
+  on.exit(if (file.exists(temporary)) unlink(temporary), add = TRUE)
+  utils::write.csv(data, temporary, row.names = FALSE, na = "")
+  if (!file.exists(temporary) || is.na(file.info(temporary)$size) || file.info(temporary)$size < 1) {
+    stop("CSV diagnostic output was not written completely: ", path)
+  }
+  if (!file.rename(temporary, path)) stop("Could not atomically publish diagnostic CSV: ", path)
+  normalizePath(path, mustWork = TRUE)
+}
+
+structural_persist_same_week_calibration <- function(same_week, metrics, qa_dir,
+                                                     probabilities = c(.05, .10, .25, .50, .75, .90, .95),
+                                                     overwrite = FALSE) {
+  if (!is.data.frame(same_week) || !all(c("week_key", "extracted_value") %in% names(same_week))) {
+    stop("Same-week extraction diagnostics require week_key and extracted_value columns.")
+  }
+  if (!is.data.frame(metrics)) stop("Same-week extraction metrics must be a data frame.")
+  if (!dir.exists(qa_dir)) stop("Same-week QA directory does not exist: ", qa_dir)
+  extraction_path <- file.path(qa_dir, "same_week_masked_structural_extraction.csv")
+  metrics_path <- file.path(qa_dir, "same_week_masked_structural_metrics.csv")
+  quantiles_path <- file.path(qa_dir, "same_week_masked_quantiles.csv")
+  structural_write_csv_atomic(same_week, extraction_path, overwrite)
+  structural_write_csv_atomic(metrics, metrics_path, overwrite)
+  values <- as.numeric(same_week$extracted_value)
+  quantiles <- structural_paired_quantiles(values, probabilities)
+  quantile_table <- data.frame(probability = as.numeric(probabilities), value = as.numeric(quantiles), stringsAsFactors = FALSE)
+  structural_write_csv_atomic(quantile_table, quantiles_path, overwrite)
+  list(
+    paired_values = values[is.finite(values)], quantiles = quantiles,
+    quantile_table = quantile_table, threshold = as.numeric(quantiles[which(as.numeric(probabilities) == .10)[1L]]),
+    paths = list(extraction = extraction_path, metrics = metrics_path, quantiles = quantiles_path)
+  )
+}
+
+structural_transform_observations_to_raster_crs <- function(observations, stack, target_crs = NULL) {
+  structural_require("terra")
+  if (!inherits(stack, "SpatRaster")) stack <- terra::rast(stack)
+  if (!is.data.frame(observations) || !all(c("x", "y") %in% names(observations))) {
+    stop("Projected observations must contain x and y columns.")
+  }
+  if (is.null(target_crs)) return(observations)
+  structural_require("sf")
+  raster_crs <- terra::crs(stack, proj = TRUE)
+  source_crs <- sf::st_crs(target_crs)
+  destination_crs <- sf::st_crs(raster_crs)
+  if (is.na(source_crs)) stop("Observation coordinate CRS is missing or invalid.")
+  if (is.na(destination_crs)) stop("Raster coordinate CRS is missing or invalid.")
+  if (isTRUE(source_crs == destination_crs)) return(observations)
+  coordinates <- data.frame(x = as.numeric(observations$x), y = as.numeric(observations$y))
+  if (any(!is.finite(as.matrix(coordinates)))) stop("Projected observation coordinates contain non-finite values.")
+  points <- sf::st_as_sf(coordinates, coords = c("x", "y"), crs = source_crs, remove = FALSE)
+  transformed <- sf::st_transform(points, destination_crs)
+  xy <- sf::st_coordinates(transformed)
+  if (nrow(xy) != nrow(observations) || ncol(xy) < 2L || any(!is.finite(xy[, 1:2, drop = FALSE]))) {
+    stop("Observation transformation to raster CRS returned invalid coordinates.")
+  }
+  out <- observations
+  out$x <- xy[, 1L]
+  out$y <- xy[, 2L]
+  out
+}
+
 structural_same_week_extract <- function(observations, stack, week_keys, target_crs = NULL) {
   structural_require("terra")
   if (!inherits(stack, "SpatRaster")) stack <- terra::rast(stack)
   if (!all(c("x", "y") %in% names(observations))) stop("Observations must contain projected x and y columns.")
+  extraction_observations <- structural_transform_observations_to_raster_crs(observations, stack, target_crs)
   if ("date" %in% names(observations)) {
     structural_require("lubridate")
     date <- as.Date(as.character(observations$date))
@@ -262,7 +331,7 @@ structural_same_week_extract <- function(observations, stack, week_keys, target_
   if (any(matched)) {
     for (index in sort(unique(layer[matched]))) {
       rows <- which(layer == index)
-      extracted <- terra::extract(stack[[index]], observations[rows, c("x", "y"), drop = FALSE])
+      extracted <- terra::extract(stack[[index]], extraction_observations[rows, c("x", "y"), drop = FALSE])
       values[rows] <- as.numeric(extracted[, 2L])
     }
   }
@@ -271,11 +340,14 @@ structural_same_week_extract <- function(observations, stack, week_keys, target_
 }
 
 structural_rpi_threshold_sensitivity <- function(count_stack, observations, thresholds,
-                                                 gen_days = 21, days_per_layer = 7) {
+                                                 gen_days = 21, days_per_layer = 7,
+                                                 target_crs = NULL) {
   structural_require("terra")
+  if (!inherits(count_stack, "SpatRaster")) count_stack <- terra::rast(count_stack)
   if (!length(thresholds) || any(!is.finite(thresholds))) stop("Threshold sensitivity requires finite candidate thresholds.")
   if (!all(c("x", "y") %in% names(observations))) stop("RPI sensitivity observations must contain x and y.")
-  points <- terra::vect(observations, geom = c("x", "y"), crs = terra::crs(count_stack))
+  extraction_observations <- structural_transform_observations_to_raster_crs(observations, count_stack, target_crs)
+  points <- terra::vect(extraction_observations, geom = c("x", "y"), crs = terra::crs(count_stack))
   values <- as.matrix(terra::extract(count_stack, points)[, -1L, drop = FALSE])
   classes <- lapply(thresholds, function(threshold) {
     max_run <- apply(values, 1L, function(x) {

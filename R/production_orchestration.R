@@ -302,6 +302,15 @@ production_orchestration_runtime_identity <- function() {
   if (!identical(profile, "atlas-r44-spatial-v1")) {
     stop("Unsupported Atlas runtime profile: ", profile, call. = FALSE)
   }
+  package_version <- function(package) {
+    tryCatch(as.character(utils::packageVersion(package)), error = function(e) NA_character_)
+  }
+  geospatial_package_versions <- setNames(
+    lapply(c("sf", "terra", "units"), package_version), c("sf", "terra", "units")
+  )
+  geospatial_external_library_versions <- if (requireNamespace("sf", quietly = TRUE)) {
+    as.list(sf::sf_extSoftVersion())
+  } else list()
   list(
     platform = "atlas",
     module_profile = profile,
@@ -311,7 +320,10 @@ production_orchestration_runtime_identity <- function() {
     ),
     wrapper = "scripts/run_pipeline_atlas.sh",
     preflight = if (identical(Sys.getenv("ATLAS_RUNTIME_PREFLIGHT", unset = ""), "PASS")) "PASS" else "NOT_RUN",
-    r_version = as.character(R.version.string)
+    r_version = as.character(R.version.string),
+    inla_version = package_version("INLA"),
+    geospatial_package_versions = geospatial_package_versions,
+    geospatial_external_library_versions = geospatial_external_library_versions
   )
 }
 
@@ -476,6 +488,39 @@ production_orchestration_read_manifest <- function(path) {
   production_orchestration_require("yaml")
   if (!file.exists(path)) stop("Run manifest does not exist: ", path, call. = FALSE)
   yaml::read_yaml(path)
+}
+
+production_orchestration_set_stage_terminal_state <- function(contract, stage, status,
+                                                                    error = NULL, job_id = NULL,
+                                                                    end_time = Sys.time()) {
+  alias <- production_orchestration_stage_alias(stage)
+  status <- toupper(as.character(status))
+  if (identical(status, "WARNING")) status <- "PASS_WITH_WARNINGS"
+  if (!status %in% c("PASS", "PASS_WITH_WARNINGS", "FAIL")) {
+    stop("Terminal stage status must be PASS, PASS_WITH_WARNINGS, or FAIL.")
+  }
+  gate_field <- paste0(alias, "_gate_status")
+  contract[[gate_field]] <- status
+  outcomes <- unlist(contract[c("prepare_gate_status", "fit_gate_status", "postfit_gate_status")], use.names = FALSE)
+  outcomes <- outcomes[!is.na(outcomes) & outcomes != "NOT_RUN"]
+  contract$overall_status <- if (any(outcomes == "FAIL")) "FAIL" else if (any(outcomes == "PASS_WITH_WARNINGS")) "PASS_WITH_WARNINGS" else if (length(outcomes)) "PASS" else contract$overall_status %||% status
+  if (identical(alias, "postfit")) {
+    success <- !identical(status, "FAIL")
+    contract$execution_state <- if (identical(contract$operation_mode, "adopt")) {
+      if (success) "ADOPTED_POSTFIT_COMPLETE" else "ADOPTED_POSTFIT_FAILED"
+    } else if (success) "PIPELINE_COMPLETE" else "PIPELINE_POSTFIT_FAILED"
+  }
+  if (identical(status, "FAIL")) {
+    reason <- if (is.null(error)) "Stage terminated with FAIL." else conditionMessage(error)
+    contract$stage_failure <- list(
+      stage = alias, status = "FAIL", reason = reason,
+      job_id = as.character(job_id %||% contract$job_ids[[alias]] %||% "not-under-scheduler"),
+      end_time_utc = format(as.POSIXct(end_time, tz = "UTC"), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+    )
+  } else {
+    contract$stage_failure <- NULL
+  }
+  contract
 }
 
 production_orchestration_write_status <- function(contract, stage, status, start_time = NULL, end_time = Sys.time(), warnings = character(), error = NULL, job_id = Sys.getenv("SLURM_JOB_ID", unset = "not-under-scheduler"), input_artifact = NULL, output_artifact = NULL) {
