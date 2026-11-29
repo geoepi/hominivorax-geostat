@@ -74,6 +74,9 @@ alignment <- structural_validate_temperature_structural_alignment(
 
 coordinate <- if (is.null(alignment$coordinate) || inherits(alignment$coordinate, "error")) NULL else alignment$coordinate$summary
 cat("CRS_AWARE_TEMPERATURE_STRUCTURAL_ALIGNMENT\n")
+cat("R_version=", R.version.string, "\n", sep = "")
+inla_version <- if (requireNamespace("INLA", quietly = TRUE)) as.character(utils::packageVersion("INLA")) else "unavailable"
+cat("INLA_version=", inla_version, "\n", sep = "")
 cat("stage2_path=", stage2_path, "\n", sep = "")
 cat("structural_template_path=", template_path, "\n", sep = "")
 cat("crs_provenance=", target_crs_info$source, "\n", sep = "")
