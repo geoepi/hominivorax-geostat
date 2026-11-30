@@ -1560,6 +1560,7 @@ production_release_write_model_manifest <- function(contract) {
   identity_path <- production_release_resolve_path(deployment$identity_path, contract$repository$root)
   environmental_identity_path <- production_release_resolve_path(environmental_release$identity_path, contract$repository$root)
   qualification_path <- production_release_resolve_path(request$qualification$evidence_manifest, contract$repository$root)
+  covariate_registry <- request$covariate_registry
   if (identical(contract$operation_mode, "adopt")) {
     registered <- contract$artifact_inputs
     identity_path <- registered$config_identity$path %||% identity_path
@@ -1568,7 +1569,6 @@ production_release_write_model_manifest <- function(contract) {
     if (identical(as.character(covariate_registry$mode), "manifest")) covariate_registry$path <- registered$covariate_registry$path
   }
   environmental_release$identity_path <- environmental_identity_path
-  covariate_registry <- request$covariate_registry
   if (!is.null(covariate_registry$path)) covariate_registry$path <- production_release_resolve_path(covariate_registry$path, contract$repository$root)
   manifest <- list(
     schema_version = 1L, status = "READY_FOR_REVIEW", created_at_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
