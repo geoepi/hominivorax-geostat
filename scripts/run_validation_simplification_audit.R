@@ -7,6 +7,7 @@
 script_arg <- commandArgs(trailingOnly = FALSE)[grep("^--file=", commandArgs(trailingOnly = FALSE))][1L]
 repo_root <- normalizePath(file.path(dirname(sub("^--file=", "", script_arg)), ".."), mustWork = TRUE)
 source(file.path(repo_root, "R", "production_orchestration.R"), local = .GlobalEnv)
+source(file.path(repo_root, "R", "postfit_reporting.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "production_validation_gates.R"), local = .GlobalEnv)
 
 args <- commandArgs(trailingOnly = TRUE)

@@ -4,6 +4,7 @@ script_arg <- commandArgs(trailingOnly = FALSE)[grep("^--file=", commandArgs(tra
 repo_root <- normalizePath(file.path(dirname(sub("^--file=", "", script_arg)), ".."), mustWork = TRUE)
 source(file.path(repo_root, "R", "production_orchestration.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "cds_upstream_provenance.R"), local = .GlobalEnv)
+source(file.path(repo_root, "R", "postfit_reporting.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "production_validation_gates.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "production_refresh_release.R"), local = .GlobalEnv)
 
@@ -328,17 +329,18 @@ stage_postfit <- function(contract, fit_job_id = "not-under-scheduler") {
       "--rpi-quantile", contract$settings$cfg$reporting$rpi$quantile %||% 0.10
     )
     run_command(file.path(repo_root, "scripts", "run_postfit_reporting.R"), reporting_args)
-    threshold_path <- file.path(contract$paths$reporting, "objects", "rpi_dynamic_threshold.rds")
+    reporting_paths <- production_gate_postfit_reporting_paths(contract)
+    threshold_path <- reporting_paths$threshold
     if (!file.exists(threshold_path)) stop("Post-fit reporting did not emit the dynamic RPI threshold artifact.")
     threshold_artifact <- readRDS(threshold_path)
     if (is.null(threshold_artifact$threshold_value) || length(threshold_artifact$threshold_value) != 1L || !is.finite(as.numeric(threshold_artifact$threshold_value))) stop("Dynamic RPI threshold artifact is missing a finite threshold value.")
-    reporting_summary_path <- file.path(contract$paths$reporting, "qa", "reporting_qa_summary.csv")
+    reporting_summary_path <- reporting_paths$summary
     if (!file.exists(reporting_summary_path)) stop("Post-fit reporting did not emit its QA summary.")
     reporting_summary <- utils::read.csv(reporting_summary_path, stringsAsFactors = FALSE)
     reporting_status <- toupper(as.character(reporting_summary$status[[1L]]))
     if (identical(reporting_status, "FAIL")) stop("Post-fit reporting QA reported FAIL.")
     contract$dynamic_rpi_threshold <- as.numeric(threshold_artifact$threshold_value)
-    contract$final_reporting_path <- normalizePath(contract$paths$reporting, mustWork = TRUE)
+    contract$final_reporting_path <- normalizePath(reporting_paths$root, mustWork = TRUE)
     contract <- record_gate(contract, production_gate_postfit(contract, dims))
     contract <- production_orchestration_set_stage_terminal_state(contract, "postfit", contract$postfit_gate_status)
     contract$final_summary_path <- production_orchestration_write_final_summary(contract)

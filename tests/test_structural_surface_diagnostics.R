@@ -1,6 +1,7 @@
 repo_root <- normalizePath(".", mustWork = TRUE)
 if (!file.exists(file.path(repo_root, "R", "structural_surface_diagnostics.R"))) repo_root <- normalizePath("..", mustWork = TRUE)
 source(file.path(repo_root, "R", "joint_inla_project.R"))
+source(file.path(repo_root, "R", "joint_inla_rasterize.R"))
 source(file.path(repo_root, "R", "preprocessing_temporal.R"))
 source(file.path(repo_root, "R", "structural_surface_diagnostics.R"))
 testthat::local_edition(3)
@@ -40,6 +41,28 @@ testthat::test_that("SPDE-excluded reconstruction is exact and reports nonfinite
   testthat::expect_equal(metrics$rmse, 0)
   testthat::expect_match(metrics$only_removed, "tier2_field")
   testthat::expect_false(structural_reconstruction_metrics(c(5, NA), c(1, 2), c(2, 2), c(2, 2))$pass)
+})
+
+testthat::test_that("structural ETA is written directly and exponentiates to the rasterized intensity", {
+  testthat::skip_if_not_installed("terra")
+  root <- tempfile(pattern = "structural-eta-direct-")
+  dir.create(root, recursive = TRUE)
+  template <- terra::rast(nrows = 2, ncols = 3, xmin = 0, xmax = 3, ymin = 0, ymax = 2, crs = "EPSG:4326")
+  terra::values(template) <- c(1, NA_real_, NA_real_, 2, NA_real_, 3)
+  cell_ids <- c(1L, 4L, 6L)
+  eta <- c(-2, 0.25, 1.5)
+  surfaces <- structural_tier2_raster_pair(template, cell_ids, eta)
+  eta_path <- joint_inla_rasterize_write(surfaces$tier2_eta, file.path(root, "tier2_eta_structural_y2024_w01.tif"))
+  intensity_path <- joint_inla_rasterize_write(surfaces$tier2_intensity, file.path(root, "tier2_intensity_structural_y2024_w01.tif"))
+  eta_values <- terra::values(terra::rast(eta_path), mat = FALSE)
+  intensity_values <- terra::values(terra::rast(intensity_path), mat = FALSE)
+  testthat::expect_equal(eta_values[cell_ids], eta, tolerance = 1e-12)
+  testthat::expect_true(all(is.na(eta_values[-cell_ids])))
+  roundtrip <- joint_inla_rasterize_roundtrip_metrics(
+    exp(eta), intensity_values[cell_ids], tolerance = c(rmse = 1e-12, maximum = 1e-10)
+  )
+  testthat::expect_true(all(roundtrip$pass))
+  testthat::expect_error(structural_tier2_raster_pair(template, cell_ids, c(-2, NA_real_, 1.5)), "ETA must be finite")
 })
 
 testthat::test_that("temperature mask retains threshold and preserves outside-support NA", {

@@ -355,9 +355,14 @@ testthat::test_that("canonical RPI audit requires masked structural semantics an
   paths <- postfit_reporting_output_paths(root, "run")
   dir.create(file.path(paths$spatial, "structural_potential_abundance_temp_masked"), recursive = TRUE)
   dir.create(file.path(paths$spatial, "potential_abundance"), recursive = TRUE)
-  file.create(file.path(paths$spatial, "structural_potential_abundance_temp_masked", "one.tif"))
-  file.create(file.path(paths$spatial, "potential_abundance", "one.tif"))
+  writeBin(as.raw(1), file.path(paths$spatial, "structural_potential_abundance_temp_masked", "one.tif"))
+  writeBin(as.raw(1), file.path(paths$spatial, "potential_abundance", "one.tif"))
   dir.create(paths$metadata, recursive = TRUE)
+  dir.create(paths$objects, recursive = TRUE)
+  existing_products <- c("structural_potential_abundance_temp_masked", "potential_abundance")
+  for (name in setdiff(postfit_reporting_product_names(), existing_products)) {
+    writeBin(charToRaw(name), file.path(paths$objects, paste0(name, ".rds")))
+  }
   manifest <- postfit_reporting_write_manifest(paths, "run")
   masked <- manifest[manifest$logical_product_name == "structural_potential_abundance_temp_masked", , drop = FALSE]
   fitted <- manifest[manifest$logical_product_name == "potential_abundance", , drop = FALSE]
@@ -376,12 +381,16 @@ testthat::test_that("accepted structural and masked products promote with suppor
   root <- file.path(tempdir(), paste0("postfit-structural-promotion-", Sys.getpid()))
   structural_root <- file.path(root, "accepted-structural")
   masked_root <- file.path(root, "accepted-masked")
+  dir.create(file.path(structural_root, "structural_eta"), recursive = TRUE)
   dir.create(file.path(structural_root, "structural_intensity"), recursive = TRUE)
   dir.create(file.path(structural_root, "structural_potential_abundance"), recursive = TRUE)
   dir.create(file.path(masked_root, "structural_potential_abundance_temp_masked"), recursive = TRUE)
   raster <- terra::rast(nrows = 1, ncols = 2, xmin = 0, xmax = 2, ymin = 0, ymax = 1, crs = "EPSG:4326")
   terra::values(raster) <- c(1, 2)
-  terra::writeRaster(raster, file.path(structural_root, "structural_intensity", "tier2_intensity_structural_y2024_w01.tif"), overwrite = TRUE)
+  eta_raster <- raster
+  terra::values(eta_raster) <- c(0, log(2))
+  terra::writeRaster(eta_raster, file.path(structural_root, "structural_eta", "tier2_eta_structural_y2024_w01.tif"), overwrite = TRUE, datatype = "FLT8S")
+  terra::writeRaster(raster, file.path(structural_root, "structural_intensity", "tier2_intensity_structural_y2024_w01.tif"), overwrite = TRUE, datatype = "FLT8S")
   terra::writeRaster(raster * 3, file.path(structural_root, "structural_potential_abundance", "structural_potential_abundance_y2024_w01.tif"), overwrite = TRUE)
   terra::writeRaster(raster * 0, file.path(masked_root, "structural_potential_abundance_temp_masked", "structural_potential_abundance_temp_masked_2024_W01.tif"), overwrite = TRUE)
   promoted <- postfit_reporting_prepare_structural_products(structural_root, masked_root, file.path(root, "canonical"), expected_weeks = 1L, expected_cells = 2L, expected_end_week = "2024-W01")
@@ -389,5 +398,57 @@ testthat::test_that("accepted structural and masked products promote with suppor
   testthat::expect_equal(promoted$support_cells, 2L)
   testthat::expect_equal(promoted$nonfinite_supported, 0L)
   testthat::expect_equal(promoted$manifest$week, "2024-W01")
+  testthat::expect_true(file.exists(promoted$manifest$tier2_eta_structural_path[[1L]]))
+  testthat::expect_equal(promoted$eta_intensity_roundtrip$maximum_absolute_error, 0, tolerance = 1e-12)
   testthat::expect_false(promoted$semantics$structural_potential_abundance_temp_masked$spde_terms_included)
+})
+
+testthat::test_that("structural promotion rejects missing, wrong-week, and wrong-geometry ETA families", {
+  testthat::skip_if_not_installed("terra")
+  make_fixture <- function(root, include_eta = TRUE, eta_week = "2024_01", eta_geometry = "same") {
+    structural_root <- file.path(root, "structural")
+    masked_root <- file.path(root, "masked")
+    dirs <- c("structural_eta", "structural_intensity", "structural_potential_abundance")
+    for (directory in dirs) dir.create(file.path(structural_root, directory), recursive = TRUE, showWarnings = FALSE)
+    dir.create(file.path(masked_root, "structural_potential_abundance_temp_masked"), recursive = TRUE)
+    raster <- terra::rast(nrows = 1, ncols = 2, xmin = 0, xmax = 2, ymin = 0, ymax = 1, crs = "EPSG:4326")
+    terra::values(raster) <- c(1, 2)
+    eta_raster <- raster
+    if (identical(eta_geometry, "wrong")) eta_raster <- terra::rast(nrows = 1, ncols = 2, xmin = 0, xmax = 4, ymin = 0, ymax = 1, crs = "EPSG:4326")
+    terra::values(eta_raster) <- c(0, log(2))
+    terra::writeRaster(raster, file.path(structural_root, "structural_intensity", "tier2_intensity_structural_y2024_w01.tif"), overwrite = TRUE)
+    terra::writeRaster(raster * 3, file.path(structural_root, "structural_potential_abundance", "structural_potential_abundance_y2024_w01.tif"), overwrite = TRUE)
+    terra::writeRaster(raster * 0, file.path(masked_root, "structural_potential_abundance_temp_masked", "structural_potential_abundance_temp_masked_2024_W01.tif"), overwrite = TRUE)
+    if (isTRUE(include_eta)) {
+      parts <- strsplit(eta_week, "_", fixed = TRUE)[[1L]]
+      eta_path <- file.path(structural_root, "structural_eta", paste0("tier2_eta_structural_y", parts[[1L]], "_w", parts[[2L]], ".tif"))
+      terra::writeRaster(eta_raster, eta_path, overwrite = TRUE)
+    }
+    list(structural = structural_root, masked = masked_root)
+  }
+  missing <- make_fixture(tempfile(pattern = "missing-eta-"), include_eta = FALSE)
+  testthat::expect_error(postfit_reporting_prepare_structural_products(missing$structural, missing$masked, tempfile(), expected_weeks = 1L, expected_cells = 2L), "exactly 1 weekly rasters")
+  wrong_week <- make_fixture(tempfile(pattern = "wrong-week-"), eta_week = "2024_02")
+  testthat::expect_error(postfit_reporting_prepare_structural_products(wrong_week$structural, wrong_week$masked, tempfile(), expected_weeks = 1L, expected_cells = 2L), "expected temporal horizon")
+  wrong_geometry <- make_fixture(tempfile(pattern = "wrong-geometry-"), eta_geometry = "wrong")
+  testthat::expect_error(postfit_reporting_prepare_structural_products(wrong_geometry$structural, wrong_geometry$masked, tempfile(), expected_weeks = 1L, expected_cells = 2L), "exact raster geometry")
+})
+
+testthat::test_that("reporting product manifest requires all 18 checksum-backed categories", {
+  make_manifest <- function(run_id, omit = character()) {
+    paths <- postfit_reporting_output_paths(tempfile(pattern = "product-manifest-"), run_id)
+    dir.create(paths$objects, recursive = TRUE)
+    dir.create(paths$metadata, recursive = TRUE)
+    products <- setdiff(postfit_reporting_product_names(), omit)
+    for (name in products) writeBin(charToRaw(paste0(name, "\n")), file.path(paths$objects, paste0(name, ".rds")))
+    list(paths = paths, products = products)
+  }
+  complete <- make_manifest("complete")
+  manifest <- postfit_reporting_write_manifest(complete$paths, "complete")
+  testthat::expect_setequal(unique(manifest$logical_product_name), postfit_reporting_product_names())
+  required <- manifest[manifest$logical_product_name %in% postfit_reporting_product_names(), , drop = FALSE]
+  testthat::expect_true(all(grepl("^[[:xdigit:]]{64}$", required$checksum_sha256)))
+  testthat::expect_true(all(is.finite(required$bytes) & required$bytes > 0))
+  incomplete <- make_manifest("missing_eta", "tier2_eta_structural")
+  testthat::expect_error(postfit_reporting_write_manifest(incomplete$paths, "missing_eta"), "tier2_eta_structural")
 })

@@ -4,6 +4,28 @@
 
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
+structural_tier2_raster_pair <- function(template, cell_ids, structural_eta) {
+  structural_require("terra")
+  if (!inherits(template, "SpatRaster")) template <- terra::rast(template)
+  cell_ids <- as.numeric(cell_ids)
+  structural_eta <- as.numeric(structural_eta)
+  if (!length(cell_ids) || length(cell_ids) != length(structural_eta)) {
+    stop("Structural cell IDs and ETA values must have equal, positive lengths.")
+  }
+  if (any(!is.finite(cell_ids)) || any(cell_ids != as.integer(cell_ids)) ||
+      anyDuplicated(cell_ids) || any(cell_ids < 1L | cell_ids > terra::ncell(template))) {
+    stop("Structural cell IDs must be unique valid raster cells.")
+  }
+  if (any(!is.finite(structural_eta))) stop("Structural ETA must be finite on prediction support.")
+  structural_intensity <- exp(structural_eta)
+  if (any(!is.finite(structural_intensity))) stop("Structural intensity is non-finite.")
+  list(
+    tier2_eta = joint_inla_rasterize_assign_values(template, as.integer(cell_ids), structural_eta),
+    tier2_intensity = joint_inla_rasterize_assign_values(template, as.integer(cell_ids), structural_intensity),
+    tier2_intensity_values = structural_intensity
+  )
+}
+
 structural_require <- function(package) {
   if (!requireNamespace(package, quietly = TRUE)) stop("Package required for structural diagnostics: ", package)
   invisible(TRUE)
