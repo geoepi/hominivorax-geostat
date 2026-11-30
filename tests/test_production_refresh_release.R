@@ -1034,3 +1034,230 @@ test_that("projection rejects conflicting Stage 3A lineage and missing qualified
     fixture$run_manifest_path, fixture$fixture$root
   ), "Adoption lineage checksum does not match")
 })
+
+
+make_model_manifest_writer_fixture <- function(registry_mode = "manifest_free_original") {
+  root <- tempfile(pattern = "model_manifest_writer_")
+  fixture_root <- file.path(root, "fixture")
+  fixture <- make_release_fixture(fixture_root, "ORIGINAL_W44_2026_PRODUCTION")
+  base <- yaml::read_yaml(fixture$manifest_path)
+
+  output_root <- file.path(root, "nws-geostat-output", "production_runs")
+  dir.create(output_root, recursive = TRUE, showWarnings = FALSE)
+  canonical <- production_release_canonical_directories(output_root)
+  run_root <- file.path(output_root, "writer-fixture")
+  metadata_root <- file.path(run_root, "metadata")
+  dir.create(metadata_root, recursive = TRUE, showWarnings = FALSE)
+  run_manifest_path <- file.path(metadata_root, "run_manifest.yml")
+  yaml::write_yaml(list(
+    run_id = basename(run_root),
+    overall_status = "PASS_WITH_WARNINGS",
+    prepare_gate_status = "NOT_RUN",
+    fit_gate_status = "NOT_RUN",
+    postfit_gate_status = "PASS_WITH_WARNINGS"
+  ), run_manifest_path)
+
+  reporting <- list(
+    temperature_mask_threshold_c = 16.0,
+    rpi_calibration = "same_week_observation_pairs",
+    rpi_quantile = 0.10,
+    required_products = as.character(base$reporting$required_products)
+  )
+  descriptor <- list(
+    likelihood = list(tier1 = "binomial", tier2 = "nbinomial"),
+    fixed_effects = list(
+      formula = "Y ~ x", names = c("intercept1", "x"), order = c("intercept1", "x"),
+      tiers = list(tier1 = c("intercept1", "x"))
+    ),
+    random_effects = list(effects = list(spatial = "spde")),
+    priors = list(spatial = "pc"),
+    spatial_temporal = list(spatial = "spde", temporal = "rw1"),
+    transformations = list(preprocessing = list(temperature_hinge = 12), covariates = NULL),
+    product_semantics = reporting
+  )
+  specification_sha256 <- production_release_specification_digest(descriptor)
+
+  covariate_registry <- list(
+    identifier = "original_joint_inla_v1",
+    mode = registry_mode,
+    path = NULL,
+    sha256 = NULL
+  )
+  registered_registry_path <- NULL
+  if (identical(registry_mode, "manifest")) {
+    registry_dir <- file.path(canonical$model_registry, "ORIGINAL_W44_2026_PRODUCTION")
+    dir.create(registry_dir, recursive = TRUE, showWarnings = FALSE)
+    source_registry <- fixture_write(file.path(root, "covariate_registry_source.yml"), "registry: fixture\n")
+    registered_registry_path <- fixture_write(
+      file.path(registry_dir, "covariate_registry.yml"), "registry: fixture\n"
+    )
+    registry_sha256 <- fixture_hash(registered_registry_path)
+    covariate_registry <- list(
+      identifier = "fixture-covariate-registry",
+      mode = "manifest",
+      path = source_registry,
+      sha256 = registry_sha256
+    )
+  }
+
+  request <- list(
+    configuration = list(
+      role = "candidate_execution",
+      path = base$configuration$path,
+      sha256 = base$configuration$sha256,
+      identity_id = "ORIGINAL_REFRESH_W44_2026",
+      identity_path = base$configuration$identity_path,
+      identity_sha256 = base$configuration$identity_sha256
+    ),
+    environmental_data = base$environmental_data,
+    covariate_registry = covariate_registry,
+    model = list(
+      candidate_id = "ORIGINAL_REFRESH_W44_2026",
+      production_id = "ORIGINAL_W44_2026_PRODUCTION",
+      specification_id = "original_joint_inla_v1",
+      formula_identity = "original_joint_inla_v1"
+    ),
+    data = list(
+      release_id = "2026-11-13",
+      availability_endpoint = "2026-W44",
+      observations_path = base$data$observations_path,
+      observations_sha256 = base$data$observations_sha256
+    ),
+    analysis = list(start_epiweek = "2022-W01", requested_endpoint = "2026-W44"),
+    output = list(root = output_root),
+    qualification = list(
+      status = base$qualification$scientific_status,
+      required_gates = c("adoption", "postfit"),
+      evidence_manifest = base$qualification$evidence_manifest,
+      evidence_manifest_sha256 = base$qualification$evidence_manifest_sha256
+    ),
+    reporting = reporting,
+    release = list(
+      release_class = "ROUTINE_REFRESH",
+      data_release_id = "2026-11-13",
+      comparison_specification_id = "original_joint_inla_v1",
+      comparison_specification_sha256 = specification_sha256,
+      specification_descriptor = descriptor,
+      specification_sha256 = specification_sha256,
+      analysis_period = list(start_epiweek = "2022-W01", end_epiweek = "2026-W44"),
+      accepted_products_root = canonical$accepted_products,
+      previous_release_id = "previous-qualified-release"
+    )
+  )
+  request_path <- file.path(root, "refresh_request.yml")
+  yaml::write_yaml(request, request_path)
+
+  artifacts <- base$upstream_artifacts
+  artifact_inputs <- list(
+    stage1 = artifacts$stage1,
+    stage2 = artifacts$stage2,
+    stage3a = artifacts$stage3a,
+    fit = base$fit,
+    config_identity = list(path = base$configuration$identity_path),
+    environmental_identity = list(path = base$environmental_data$identity_path),
+    qualification_manifest = list(path = base$qualification$evidence_manifest)
+  )
+  if (!is.null(registered_registry_path)) {
+    artifact_inputs$covariate_registry <- list(
+      path = registered_registry_path,
+      sha256 = fixture_hash(registered_registry_path)
+    )
+  }
+
+  contract <- list(
+    operation_mode = "adopt",
+    refresh_request = list(
+      document = request,
+      path = request_path,
+      sha256 = fixture_hash(request_path),
+      request_id = "fixture-adopted-model-manifest"
+    ),
+    refresh_request_archive = base$request_archive,
+    adoption_validation = list(outcome = "PASS_WITH_WARNINGS"),
+    postfit_gate_status = "PASS_WITH_WARNINGS",
+    artifact_inputs = artifact_inputs,
+    artifact_storage = list(
+      policy = "registered model artifact registry",
+      registry_path = if (is.null(registered_registry_path)) file.path(canonical$model_registry, "ORIGINAL_W44_2026_PRODUCTION") else dirname(registered_registry_path),
+      registry_manifest = NA_character_,
+      registry_manifest_sha256 = NA_character_
+    ),
+    repository = list(root = fixture_root, git_commit = paste(rep("a", 40L), collapse = "")),
+    config = list(path = base$configuration$path, sha256 = base$configuration$sha256),
+    input = list(observations = base$data$observations_path, sha256 = base$data$observations_sha256),
+    horizon = list(configured_start_epiweek = "2022-W01", resolved_final_complete_epiweek = "2026-W44"),
+    paths = list(reporting = file.path(fixture_root, "reporting"), metadata = metadata_root),
+    run_root = run_root
+  )
+  list(
+    contract = contract,
+    registry_path = registered_registry_path,
+    registry_sha256 = if (is.null(registered_registry_path)) NULL else fixture_hash(registered_registry_path)
+  )
+}
+
+test_that("adopted manifest-free model-release writing does not require a global registry binding", {
+  expect_false(exists("covariate_registry", envir = .GlobalEnv, inherits = FALSE))
+  fixture <- make_model_manifest_writer_fixture("manifest_free_original")
+  written <- production_release_write_model_manifest(fixture$contract)
+  validated <- production_release_read_model_manifest(
+    written$path, expected_sha256 = written$sha256, verify_artifact = TRUE
+  )
+  manifest <- validated$manifest
+
+  expect_identical(as.integer(manifest$schema_version), 2L)
+  expect_identical(manifest$gates$prepare, "NOT_EXECUTED_BY_THIS_RUN")
+  expect_identical(manifest$gates$fit, "NOT_EXECUTED_BY_THIS_RUN")
+  expect_identical(manifest$gates$adoption, "PASS_WITH_WARNINGS")
+  expect_identical(manifest$gates$postfit, "PASS_WITH_WARNINGS")
+  expect_identical(manifest$covariate_registry$mode, "manifest_free_original")
+  expect_null(manifest$covariate_registry$path)
+  expect_null(manifest$covariate_registry$sha256)
+  products <- production_release_validate_product_manifest(
+    manifest$products$manifest_path, manifest$reporting
+  )
+  expect_identical(as.integer(products$product_count), 18L)
+})
+
+test_that("adopted model-release writing preserves the registered covariate registry identity", {
+  expect_false(exists("covariate_registry", envir = .GlobalEnv, inherits = FALSE))
+  fixture <- make_model_manifest_writer_fixture("manifest")
+  written <- production_release_write_model_manifest(fixture$contract)
+  validated <- production_release_read_model_manifest(
+    written$path, expected_sha256 = written$sha256, verify_artifact = TRUE
+  )
+  registry <- validated$manifest$covariate_registry
+
+  expect_identical(registry$mode, "manifest")
+  expect_identical(registry$path, normalizePath(fixture$registry_path, mustWork = TRUE))
+  expect_identical(registry$sha256, fixture$registry_sha256)
+  products <- production_release_validate_product_manifest(
+    validated$manifest$products$manifest_path, validated$manifest$reporting
+  )
+  expect_identical(as.integer(products$product_count), 18L)
+})
+
+test_that("adopted model-release writing rejects failed gates and immutable overwrite", {
+  fixture <- make_model_manifest_writer_fixture("manifest_free_original")
+  failed_adoption <- fixture$contract
+  failed_adoption$adoption_validation$outcome <- "FAIL"
+  expect_error(
+    production_release_write_model_manifest(failed_adoption),
+    "Adoption validation did not pass"
+  )
+
+  failed_postfit <- fixture$contract
+  failed_postfit$postfit_gate_status <- "FAIL"
+  expect_error(
+    production_release_write_model_manifest(failed_postfit),
+    "Post-fit gate did not pass"
+  )
+
+  manifest_path <- file.path(fixture$contract$run_root, "model-release.yml")
+  writeLines("preserve-existing-release", manifest_path)
+  expect_error(
+    production_release_write_model_manifest(fixture$contract),
+    "Refusing to overwrite immutable file"
+  )
+  expect_identical(readLines(manifest_path, warn = FALSE), "preserve-existing-release")
+})
