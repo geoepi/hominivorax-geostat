@@ -51,7 +51,7 @@ if (length(missing_paths)) stop("Required input path(s) do not exist: ", paste(n
 if (dir.exists(output_root) && length(list.files(output_root, recursive = TRUE, all.files = TRUE, no.. = TRUE)) && !overwrite) stop("Refusing to write into non-empty diagnostic output root without --overwrite: ", output_root)
 
 dir.create(output_root, recursive = TRUE, showWarnings = FALSE)
-for (directory in c("structural_intensity", "structural_potential_abundance", "metadata", "qa", "figures")) dir.create(file.path(output_root, directory), recursive = TRUE, showWarnings = FALSE)
+for (directory in c("structural_eta", "structural_intensity", "structural_potential_abundance", "metadata", "qa", "figures")) dir.create(file.path(output_root, directory), recursive = TRUE, showWarnings = FALSE)
 if (!is.null(temperature_threshold)) dir.create(file.path(output_root, "structural_potential_abundance_temp_masked"), recursive = TRUE, showWarnings = FALSE)
 
 build <- readRDS(build_path); fit_artifact <- readRDS(fit_path); stage2 <- readRDS(stage2_path)
@@ -132,15 +132,18 @@ for (i in seq_along(weekly_files)) {
   reconstruction <- structural_reconstruction_metrics(full_eta, structural_eta, spatial, copy)
   if (!isTRUE(reconstruction$pass)) stop("SPDE-excluded reconstruction failed for ", key, ": RMSE=", reconstruction$rmse, ", max_abs=", reconstruction$max_abs)
   reconstruction_rows[[i]] <- data.frame(week = key, n = reconstruction$n, rmse = reconstruction$rmse, max_abs = reconstruction$max_abs, nonfinite = reconstruction$nonfinite, pass = reconstruction$pass, stringsAsFactors = FALSE)
-  structural_intensity <- exp(structural_eta)
-  if (any(!is.finite(structural_intensity))) stop("Structural intensity is non-finite for ", key)
-  structural_potential <- structural_intensity * cell_area_km2
   ids <- as.integer(cells$cell_id)
-  intensity_raster <- joint_inla_rasterize_assign_values(template, ids, structural_intensity)
+  tier2_rasters <- structural_tier2_raster_pair(template, ids, structural_eta)
+  structural_intensity <- tier2_rasters$tier2_intensity_values
+  structural_potential <- structural_intensity * cell_area_km2
+  eta_raster <- tier2_rasters$tier2_eta
+  intensity_raster <- tier2_rasters$tier2_intensity
   potential_raster <- joint_inla_rasterize_assign_values(template, ids, structural_potential)
   year <- as.integer(week_data$epiyear[[1L]]); week <- as.integer(week_data$epiweek[[1L]])
+  eta_path <- file.path(output_root, "structural_eta", paste0("tier2_eta_structural_y", year, "_w", sprintf("%02d", week), ".tif"))
   intensity_path <- file.path(output_root, "structural_intensity", paste0("tier2_intensity_structural_y", year, "_w", sprintf("%02d", week), ".tif"))
   potential_path <- file.path(output_root, "structural_potential_abundance", paste0("structural_potential_abundance_y", year, "_w", sprintf("%02d", week), ".tif"))
+  joint_inla_rasterize_write(eta_raster, eta_path, overwrite = TRUE)
   joint_inla_rasterize_write(intensity_raster, intensity_path, overwrite = TRUE)
   joint_inla_rasterize_write(potential_raster, potential_path, overwrite = TRUE)
   masked_path <- NA_character_
@@ -151,7 +154,7 @@ for (i in seq_along(weekly_files)) {
     joint_inla_rasterize_write(masked_raster, masked_path, overwrite = TRUE)
     masked_written[[i]] <- masked_path
   }
-  written[[i]] <- data.frame(week = key, structural_intensity = intensity_path, structural_potential_abundance = potential_path, temperature_masked = masked_path, stringsAsFactors = FALSE)
+  written[[i]] <- data.frame(week = key, tier2_eta_structural = eta_path, structural_intensity = intensity_path, structural_potential_abundance = potential_path, temperature_masked = masked_path, stringsAsFactors = FALSE)
   intensity_stats[[i]] <- data.frame(week = key, minimum = min(structural_intensity), median = stats::median(structural_intensity), mean = mean(structural_intensity), q95 = as.numeric(stats::quantile(structural_intensity, .95, names = FALSE)), q99 = as.numeric(stats::quantile(structural_intensity, .99, names = FALSE)), maximum = max(structural_intensity), stringsAsFactors = FALSE)
 }
 

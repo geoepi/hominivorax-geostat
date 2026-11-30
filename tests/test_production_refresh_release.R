@@ -3,6 +3,7 @@ suppressPackageStartupMessages(library(testthat))
 repo_candidates <- unique(c(getwd(), normalizePath(file.path(getwd(), ".."), mustWork = FALSE)))
 repo_root <- repo_candidates[file.exists(file.path(repo_candidates, "R", "production_orchestration.R"))][[1L]]
 source(file.path(repo_root, "R", "production_orchestration.R"), local = .GlobalEnv)
+source(file.path(repo_root, "R", "postfit_reporting.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "production_validation_gates.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "production_refresh_release.R"), local = .GlobalEnv)
 
@@ -233,7 +234,7 @@ make_release_fixture <- function(root, production_id) {
   stage3a <- write_path("stage3a.rds", "stage3a\n")
   run_manifest <- write_path("run_manifest.yml", "run_id: fixture\n")
   report_root <- file.path(root, "reporting")
-  product_names <- c("structural_potential_abundance_temp_masked", "rpi_dynamic_threshold", "rpi")
+  product_names <- postfit_reporting_product_names()
   product_paths <- file.path(report_root, "objects", paste0(product_names, ".csv"))
   for (i in seq_along(product_paths)) fixture_write(product_paths[[i]], paste0("product ", i, "\n"))
   product_manifest_path <- file.path(report_root, "metadata", "manifest_fixture.csv")
@@ -243,8 +244,9 @@ make_release_fixture <- function(root, production_id) {
     path = file.path("objects", paste0(product_names, ".csv")),
     checksum_sha256 = vapply(product_paths, fixture_hash, character(1L)),
     bytes = vapply(product_paths, function(path) as.numeric(file.info(path)$size), numeric(1L)),
-    temperature_variable = c("mintemp", NA, NA), temperature_threshold_celsius = c(16, NA, NA),
-    rpi_threshold_calibration = c(NA, NA, "same-week observation-paired dynamic threshold"),
+    temperature_variable = ifelse(product_names == "structural_potential_abundance_temp_masked", "mintemp", NA_character_),
+    temperature_threshold_celsius = ifelse(product_names == "structural_potential_abundance_temp_masked", 16, NA_real_),
+    rpi_threshold_calibration = ifelse(product_names == "rpi", "same-week observation-paired dynamic threshold", NA_character_),
     stringsAsFactors = FALSE), product_manifest_path, row.names = FALSE, na = "")
   product_manifest <- fixture_hash(product_manifest_path)
   manifest <- list(
@@ -638,11 +640,19 @@ test_that("accepted-package registration is immutable, canonical, and does not a
     path = file.path("objects", paste0(product_names, ".csv")),
     checksum_sha256 = vapply(product_paths, fixture_hash, character(1L)),
     bytes = vapply(product_paths, function(path) as.numeric(file.info(path)$size), numeric(1L)),
-    temperature_variable = c("mintemp", NA, NA),
-    temperature_threshold_celsius = c(16, NA, NA),
-    rpi_threshold_calibration = c(NA, NA, "same-week observation-paired dynamic threshold"),
+    temperature_variable = ifelse(product_names == "structural_potential_abundance_temp_masked", "mintemp", NA_character_),
+    temperature_threshold_celsius = ifelse(product_names == "structural_potential_abundance_temp_masked", 16, NA_real_),
+    rpi_threshold_calibration = ifelse(product_names == "rpi", "same-week observation-paired dynamic threshold", NA_character_),
     stringsAsFactors = FALSE
   ), product_manifest_path, row.names = FALSE, na = "")
+  manifest_without_eta <- utils::read.csv(product_manifest_path, stringsAsFactors = FALSE)
+  manifest_without_eta <- manifest_without_eta[manifest_without_eta$logical_product_name != "tier2_eta_structural", , drop = FALSE]
+  manifest_without_eta_path <- file.path(metadata_root, "manifest_missing_eta.csv")
+  utils::write.csv(manifest_without_eta, manifest_without_eta_path, row.names = FALSE, na = "")
+  expect_error(
+    production_release_validate_product_manifest(manifest_without_eta_path, manifest$reporting),
+    "tier2_eta_structural"
+  )
   summary_path <- file.path(metadata_root, "acceptance-summary.yml")
   yaml::write_yaml(list(status = "ACCEPTED", source_run_id = "fixture-run",
                         fit_job_id = "fixture-fit-job"), summary_path)

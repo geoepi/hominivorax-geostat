@@ -51,6 +51,28 @@ postfit_reporting_product_names <- function() {
   )
 }
 
+postfit_reporting_validate_product_manifest <- function(manifest) {
+  if (!is.data.frame(manifest) ||
+      !all(c("logical_product_name", "path", "checksum_sha256", "bytes") %in% names(manifest))) {
+    stop("Post-fit product manifest lacks required artifact identity columns.")
+  }
+  required <- postfit_reporting_product_names()
+  observed <- unique(as.character(manifest$logical_product_name))
+  missing <- setdiff(required, observed)
+  if (length(missing)) {
+    stop("Post-fit product manifest is missing required categories: ", paste(missing, collapse = ", "))
+  }
+  required_rows <- manifest[as.character(manifest$logical_product_name) %in% required, , drop = FALSE]
+  checksums <- as.character(required_rows$checksum_sha256)
+  bytes <- suppressWarnings(as.numeric(required_rows$bytes))
+  identity_ok <- nrow(required_rows) > 0L &&
+    all(!is.na(required_rows$path) & nzchar(as.character(required_rows$path))) &&
+    all(!is.na(checksums) & grepl("^[[:xdigit:]]{64}$", checksums)) &&
+    all(is.finite(bytes) & bytes > 0)
+  if (!identity_ok) stop("Post-fit product manifest contains invalid checksum or byte-size identities.")
+  invisible(manifest)
+}
+
 postfit_reporting_spde_unit_audit <- function(build) {
   metadata <- build$spde_metadata
   if (!is.list(metadata) || !is.list(metadata$tier1) || !is.list(metadata$tier2)) {
@@ -1030,26 +1052,32 @@ postfit_reporting_prepare_structural_products <- function(structural_root, maske
   postfit_reporting_require(c("terra", "digest"))
   required <- c(structural_root, masked_root)
   if (any(!dir.exists(required))) stop("Accepted structural product root(s) do not exist: ", paste(required[!dir.exists(required)], collapse = "; "))
+  structural_eta <- sort(list.files(file.path(structural_root, "structural_eta"), pattern = "^tier2_eta_structural_y[0-9]{4}_w[0-9]{2}\\.tif$", full.names = TRUE))
   structural_intensity <- sort(list.files(file.path(structural_root, "structural_intensity"), pattern = "^tier2_intensity_structural_y[0-9]{4}_w[0-9]{2}\\.tif$", full.names = TRUE))
   structural_potential <- sort(list.files(file.path(structural_root, "structural_potential_abundance"), pattern = "^structural_potential_abundance_y[0-9]{4}_w[0-9]{2}\\.tif$", full.names = TRUE))
   masked_potential <- sort(list.files(file.path(masked_root, "structural_potential_abundance_temp_masked"), pattern = "^structural_potential_abundance_temp_masked_[0-9]{4}_W[0-9]{2}\\.tif$", full.names = TRUE))
   if (is.null(expected_weeks)) expected_weeks <- length(structural_intensity)
   if (length(expected_weeks) != 1L || is.na(expected_weeks) || expected_weeks < 1L) stop("expected_weeks must be a positive integer.")
-  if (any(length(structural_intensity) != expected_weeks, length(structural_potential) != expected_weeks, length(masked_potential) != expected_weeks)) stop("Accepted structural products must contain exactly ", expected_weeks, " weekly rasters in each required family.")
+  if (any(length(structural_eta) != expected_weeks, length(structural_intensity) != expected_weeks, length(structural_potential) != expected_weeks, length(masked_potential) != expected_weeks)) stop("Accepted structural products must contain exactly ", expected_weeks, " weekly rasters in each required family.")
+  eta_manifest <- postfit_reporting_parse_week_paths(structural_eta, "tier2_eta_structural", "year_week")
   intensity_manifest <- postfit_reporting_parse_week_paths(structural_intensity, "tier2_intensity_structural", "year_week")
   potential_manifest <- postfit_reporting_parse_week_paths(structural_potential, "structural_potential_abundance", "year_week")
   masked_manifest <- postfit_reporting_parse_week_paths(masked_potential, "structural_potential_abundance_temp_masked", "year_W")
+  eta_week <- paste(eta_manifest$epiyear, sprintf("W%02d", eta_manifest$epiweek), sep = "-")
   week <- paste(intensity_manifest$epiyear, sprintf("W%02d", intensity_manifest$epiweek), sep = "-")
   potential_week <- paste(potential_manifest$epiyear, sprintf("W%02d", potential_manifest$epiweek), sep = "-")
   masked_week <- paste(masked_manifest$epiyear, sprintf("W%02d", masked_manifest$epiweek), sep = "-")
   if (is.null(expected_start_week)) expected_start_week <- week[[1L]]
   if (is.null(expected_end_week)) expected_end_week <- week[[length(week)]]
-  if (!identical(week, potential_week) || !identical(week, masked_week) || !identical(week[[1L]], expected_start_week) || !identical(week[[length(week)]], expected_end_week)) stop("Accepted structural products do not share the expected temporal horizon.")
+  if (!identical(week, eta_week) || !identical(week, potential_week) || !identical(week, masked_week) || !identical(week[[1L]], expected_start_week) || !identical(week[[length(week)]], expected_end_week)) stop("Accepted structural products do not share the expected temporal horizon.")
+  eta_stack <- terra::rast(structural_eta)
   intensity_stack <- terra::rast(structural_intensity)
   potential_stack <- terra::rast(structural_potential)
   masked_stack <- terra::rast(masked_potential)
-  if (!postfit_reporting_geometry_equal(intensity_stack[[1L]], potential_stack[[1L]]) || !postfit_reporting_geometry_equal(intensity_stack[[1L]], masked_stack[[1L]])) stop("Accepted structural products do not share exact raster geometry and CRS.")
+  if (!postfit_reporting_geometry_equal(intensity_stack[[1L]], eta_stack[[1L]]) || !postfit_reporting_geometry_equal(intensity_stack[[1L]], potential_stack[[1L]]) || !postfit_reporting_geometry_equal(intensity_stack[[1L]], masked_stack[[1L]])) stop("Accepted structural products do not share exact raster geometry and CRS.")
   support <- !is.na(terra::values(intensity_stack[[1L]], mat = FALSE))
+  eta_support <- !is.na(terra::values(eta_stack[[1L]], mat = FALSE))
+  if (!identical(support, eta_support)) stop("Structural ETA and intensity products have different spatial support.")
   if (is.null(expected_cells)) expected_cells <- sum(support)
   if (length(expected_cells) != 1L || is.na(expected_cells) || expected_cells < 1L) stop("expected_cells must be a positive integer.")
   if (sum(support) != expected_cells) stop("Accepted structural support contains ", sum(support), " cells; expected ", expected_cells, ".")
@@ -1057,7 +1085,25 @@ postfit_reporting_prepare_structural_products <- function(structural_root, maske
   nonfinite_supported <- sum(!is.finite(masked_values[support, drop = FALSE]))
   outside_support_non_na <- sum(!is.na(masked_values[!support, drop = FALSE]))
   if (nonfinite_supported || outside_support_non_na) stop("Accepted masked structural products do not preserve finite supported values and NA outside support.")
+  eta_values <- terra::values(eta_stack, mat = TRUE)
+  intensity_values <- terra::values(intensity_stack, mat = TRUE)
+  eta_supported <- eta_values[support, , drop = FALSE]
+  intensity_supported <- intensity_values[support, , drop = FALSE]
+  if (any(!is.finite(eta_supported)) || any(!is.finite(intensity_supported)) ||
+      any(!is.na(eta_values[!support, , drop = FALSE]))) {
+    stop("Accepted structural ETA and intensity values must be finite on support and NA outside support.")
+  }
+  intensity_from_eta <- exp(eta_supported)
+  if (any(!is.finite(intensity_from_eta))) stop("Exponentiated structural ETA is non-finite.")
+  eta_intensity_error <- intensity_from_eta - intensity_supported
+  eta_intensity_rmse <- sqrt(colMeans(eta_intensity_error^2))
+  eta_intensity_maximum <- apply(abs(eta_intensity_error), 2L, max)
+  if (any(!is.finite(eta_intensity_rmse)) || any(!is.finite(eta_intensity_maximum)) ||
+      any(eta_intensity_rmse > 1e-12) || any(eta_intensity_maximum > 1e-10)) {
+    stop("Structural intensity does not match exp(structural ETA) within the established raster round-trip tolerances.")
+  }
   target_dirs <- c(
+    tier2_eta_structural = file.path(output_spatial, "tier2_eta_structural"),
     tier2_intensity_structural = file.path(output_spatial, "tier2_intensity_structural"),
     structural_potential_abundance = file.path(output_spatial, "structural_potential_abundance"),
     structural_potential_abundance_temp_masked = file.path(output_spatial, "structural_potential_abundance_temp_masked")
@@ -1070,23 +1116,25 @@ postfit_reporting_prepare_structural_products <- function(structural_root, maske
     if (any(!ok)) stop("Failed to promote accepted structural product(s) into canonical reporting output.")
     normalizePath(target, mustWork = TRUE)
   }
+  promoted_eta <- vapply(structural_eta, copy_family, character(1L), target_dir = target_dirs[["tier2_eta_structural"]])
   promoted_intensity <- vapply(structural_intensity, copy_family, character(1L), target_dir = target_dirs[["tier2_intensity_structural"]])
   promoted_potential <- vapply(structural_potential, copy_family, character(1L), target_dir = target_dirs[["structural_potential_abundance"]])
   promoted_masked <- vapply(masked_potential, copy_family, character(1L), target_dir = target_dirs[["structural_potential_abundance_temp_masked"]])
   list(
     manifest = data.frame(week = week, epiyear = intensity_manifest$epiyear, epiweek = intensity_manifest$epiweek,
-                          time_index = seq_along(week), tier2_intensity_structural_path = promoted_intensity,
+                          tier2_eta_structural_path = promoted_eta, time_index = seq_along(week), tier2_intensity_structural_path = promoted_intensity,
                           structural_potential_abundance_path = promoted_potential,
                           structural_potential_abundance_temp_masked_path = promoted_masked,
                           supported_cells = expected_cells, stringsAsFactors = FALSE),
     intensity_stack = intensity_stack, potential_stack = potential_stack, masked_stack = masked_stack,
     support_cells = expected_cells, weeks = length(week), nonfinite_supported = nonfinite_supported,
     outside_support_non_na = outside_support_non_na,
+    eta_intensity_roundtrip = list(rmse_max = max(eta_intensity_rmse), maximum_absolute_error = max(eta_intensity_maximum)),
     source = list(structural_root = normalizePath(structural_root, mustWork = TRUE), masked_root = normalizePath(masked_root, mustWork = TRUE),
                   structural_metadata = file.path(structural_root, "metadata", "structural_surface_metadata.rds"),
                   masked_metadata = file.path(masked_root, "metadata", "masked_structural_rpi_diagnostics_metadata.rds")),
     semantics = list(
-      tier2_eta_structural = list(name = "tier2_eta_structural", spde_terms_included = FALSE, role = "structural ecological prediction", representation = "log(tier2_intensity_structural) from accepted structural reconstruction"),
+      tier2_eta_structural = list(name = "tier2_eta_structural", spde_terms_included = FALSE, role = "structural ecological prediction", representation = "direct structural ETA after removing Tier 2 spatial and copy fields"),
       tier2_intensity_structural = list(name = "tier2_intensity_structural", spde_terms_included = FALSE, role = "structural ecological prediction", definition = "exp(tier2_eta_structural)"),
       structural_potential_abundance = list(name = "structural_potential_abundance", spde_terms_included = FALSE, role = "structural ecological potential abundance", definition = "tier2_intensity_structural × nominal_average_cell_area"),
       structural_potential_abundance_temp_masked = list(name = "structural_potential_abundance_temp_masked", spde_terms_included = FALSE, role = "derived physiologically masked ecological potential abundance", temperature_variable = "mintemp", temperature_threshold_celsius = threshold_celsius, temperature_units = "degrees Celsius", mask_operator = ">=", threshold_role = "lower developmental thermal threshold", threshold_source = "Gutierrez & Ponti 2014", application = "post-fit physiological mask")
@@ -1449,6 +1497,7 @@ postfit_reporting_write_manifest <- function(paths, source_run, generated_at = p
     if (identical(product_name, "rpi_readiness_audit")) product_name <- "rpi_readiness"
     if (identical(product_name, "rpi_continuous")) product_name <- "rpi"
     if (identical(product_name, "rpi_class")) product_name <- "rpi_class_map"
+    if (grepl("^spatial/tier2_eta_structural/", relative)) product_name <- "tier2_eta_structural"
     if (grepl("^spatial/tier2_intensity_structural/", relative)) product_name <- "tier2_intensity_structural"
     if (grepl("^spatial/structural_potential_abundance/", relative)) product_name <- "structural_potential_abundance"
     if (grepl("^spatial/structural_potential_abundance_temp_masked/", relative)) product_name <- "structural_potential_abundance_temp_masked"
@@ -1463,6 +1512,7 @@ postfit_reporting_write_manifest <- function(paths, source_run, generated_at = p
   }))
   if (is.null(manifest)) manifest <- data.frame()
   utils::write.csv(manifest, paths$manifest, row.names = FALSE, na = "")
+  postfit_reporting_validate_product_manifest(manifest)
   manifest
 }
 

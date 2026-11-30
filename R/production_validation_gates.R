@@ -213,6 +213,22 @@ production_gate_fit <- function(contract) {
   production_gate_finalize(rows)
 }
 
+production_gate_postfit_reporting_paths <- function(contract) {
+  if (!exists("postfit_reporting_output_paths", mode = "function", inherits = TRUE)) {
+    stop("Canonical post-fit reporting path helper is not loaded.", call. = FALSE)
+  }
+  paths <- postfit_reporting_output_paths(contract$paths$reporting, contract$run_id)
+  list(
+    root = paths$root,
+    manifest = paths$manifest,
+    summary = file.path(paths$qa, "reporting_qa_summary.csv"),
+    threshold = file.path(paths$objects, "rpi_dynamic_threshold.rds"),
+    threshold_reproducibility = file.path(paths$qa, "rpi_dynamic_threshold_reproducibility.csv"),
+    rpi_class = file.path(paths$objects, "rpi_class_summary.rds"),
+    metadata = paths$metadata_rds
+  )
+}
+
 production_gate_postfit <- function(contract, dims = contract$dynamic_dimensions) {
   gate <- "postfit"
   rows <- list(); add <- function(...) rows[[length(rows) + 1L]] <<- production_gate_row(gate, ...)
@@ -248,21 +264,39 @@ production_gate_postfit <- function(contract, dims = contract$dynamic_dimensions
   mask_audit <- file.path(contract$paths$masked, "qa", "temperature_mask_weekly_audit.csv")
   temperature_ok <- production_gate_file_ok(masked_meta) && production_gate_file_ok(mask_audit) && (!production_gate_file_ok(temperature_audit) || !production_gate_audit_has_fail(temperature_audit))
   add("temperature_mask", "BLOCKING", if (temperature_ok) "PASS" else "FAIL", "Temperature support is aligned and the masked structural product exists.", masked_meta, "aligned mask metadata and weekly audit", masked_meta)
-  reporting_manifest <- production_gate_find_file(contract$paths$reporting, "^manifest.*\\.csv$")
-  reporting_summary <- file.path(contract$paths$reporting, "qa", "reporting_qa_summary.csv")
+  reporting_paths <- production_gate_postfit_reporting_paths(contract)
+  reporting_manifest <- reporting_paths$manifest
+  reporting_summary <- reporting_paths$summary
   reporting_table <- if (production_gate_file_ok(reporting_summary)) tryCatch(utils::read.csv(reporting_summary, stringsAsFactors = FALSE), error = function(e) NULL) else NULL
   reporting_ok <- production_gate_file_ok(reporting_manifest) && is.data.frame(reporting_table) && nrow(reporting_table) > 0L && !identical(toupper(as.character(reporting_table$status[[1L]])), "FAIL")
   add("final_manifest", "BLOCKING", if (reporting_ok) "PASS" else "FAIL", "Final reporting manifest and QA summary exist without a blocking failure.", reporting_manifest, "manifest plus non-FAIL QA", if (is.data.frame(reporting_table)) reporting_table$status[[1L]] else "missing")
-  threshold_path <- file.path(contract$paths$reporting, "objects", "rpi_dynamic_threshold.rds")
-  threshold_qa <- file.path(contract$paths$reporting, "qa", "rpi_dynamic_threshold_reproducibility.csv")
+  product_manifest_table <- if (production_gate_file_ok(reporting_manifest)) tryCatch(utils::read.csv(reporting_manifest, stringsAsFactors = FALSE), error = function(e) NULL) else NULL
+  required_products <- postfit_reporting_product_names()
+  missing_products <- required_products
+  if (is.data.frame(product_manifest_table) && "logical_product_name" %in% names(product_manifest_table)) {
+    missing_products <- setdiff(required_products, unique(as.character(product_manifest_table$logical_product_name)))
+  }
+  required_rows <- if (is.data.frame(product_manifest_table) && "logical_product_name" %in% names(product_manifest_table)) product_manifest_table[as.character(product_manifest_table$logical_product_name) %in% required_products, , drop = FALSE] else data.frame()
+  product_bytes <- if ("bytes" %in% names(required_rows)) suppressWarnings(as.numeric(required_rows$bytes)) else numeric()
+  product_identity_ok <- nrow(required_rows) > 0L &&
+    all(!is.na(required_rows$path) & nzchar(as.character(required_rows$path))) &&
+    all(!is.na(required_rows$checksum_sha256) & grepl("^[[:xdigit:]]{64}$", as.character(required_rows$checksum_sha256))) &&
+    length(product_bytes) == nrow(required_rows) && all(is.finite(product_bytes) & product_bytes > 0)
+  product_manifest_ok <- !length(missing_products) && product_identity_ok
+  add("reporting_product_categories", "BLOCKING", if (product_manifest_ok) "PASS" else "FAIL",
+      "All required Post-fit product categories have checksum- and size-backed artifacts.",
+      reporting_manifest, "all required categories with valid SHA-256 and positive byte sizes",
+      if (length(missing_products)) paste(missing_products, collapse = ",") else if (product_manifest_ok) length(required_products) else "invalid artifact identity")
+  threshold_path <- reporting_paths$threshold
+  threshold_qa <- reporting_paths$threshold_reproducibility
   threshold_obj <- production_gate_safe_rds(threshold_path)
   threshold_table <- if (production_gate_file_ok(threshold_qa)) tryCatch(utils::read.csv(threshold_qa, stringsAsFactors = FALSE), error = function(e) NULL) else NULL
   threshold_ok <- is.list(threshold_obj) && length(threshold_obj$threshold_value) == 1L && is.finite(as.numeric(threshold_obj$threshold_value)) && is.data.frame(threshold_table) && nrow(threshold_table) > 0L && "absolute_difference" %in% names(threshold_table) && is.finite(as.numeric(threshold_table$absolute_difference[[1L]])) && as.numeric(threshold_table$absolute_difference[[1L]]) <= 1e-8
   add("dynamic_rpi_threshold", "BLOCKING", if (threshold_ok) "PASS" else "FAIL", "The RPI threshold artifact independently reproduces the reported threshold.", threshold_path, "finite and absolute difference <= 1e-8", if (is.data.frame(threshold_table)) threshold_table$absolute_difference[[1L]] else "missing")
-  rpi_class <- file.path(contract$paths$reporting, "objects", "rpi_class_summary.rds")
+  rpi_class <- reporting_paths$rpi_class
   rpi_class_ok <- production_gate_file_ok(rpi_class) && !is.null(production_gate_safe_rds(rpi_class))
   add("rpi_class_support", "BLOCKING", if (rpi_class_ok) "PASS" else "FAIL", "RPI class summary is present for the dynamic supported-cell product.", rpi_class, "readable class summary", rpi_class)
-  metadata_rds <- production_gate_find_file(contract$paths$reporting, "reporting_metadata.*\\.rds$")
+  metadata_rds <- reporting_paths$metadata
   reporting_metadata <- production_gate_safe_rds(metadata_rds)
   coordinate_transform <- reporting_metadata$rpi_observations$coordinate_transform
   coordinate_ok <- is.list(reporting_metadata) && identical(as.character(reporting_metadata$rpi_observations$coordinate_source), "lonlat") && identical(as.character(reporting_metadata$rpi_observations$source_crs), "EPSG:4326") && identical(as.character(coordinate_transform$source_columns), c("lon", "lat")) && nzchar(as.character(coordinate_transform$target_crs)) && nzchar(as.character(coordinate_transform$method))

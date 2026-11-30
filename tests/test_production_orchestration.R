@@ -3,7 +3,29 @@ suppressPackageStartupMessages(library(testthat))
 repo_candidates <- unique(c(getwd(), normalizePath(file.path(getwd(), ".."), mustWork = FALSE)))
 repo_root <- repo_candidates[file.exists(file.path(repo_candidates, "R", "production_orchestration.R"))][[1L]]
 source(file.path(repo_root, "R", "production_orchestration.R"), local = .GlobalEnv)
+source(file.path(repo_root, "R", "postfit_reporting.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "production_validation_gates.R"), local = .GlobalEnv)
+
+testthat::test_that("post-fit gate uses only canonical run-scoped reporting artifact paths", {
+  root <- tempfile(pattern = "postfit-reporting-paths-")
+  reporting_root <- file.path(root, "reporting")
+  run_id <- "w44_path_fixture"
+  contract <- list(paths = list(reporting = reporting_root), run_id = run_id)
+  paths <- production_gate_postfit_reporting_paths(contract)
+  expected <- postfit_reporting_output_paths(reporting_root, run_id)
+  testthat::expect_identical(paths$root, expected$root)
+  testthat::expect_identical(paths$manifest, expected$manifest)
+  testthat::expect_identical(paths$summary, file.path(expected$qa, "reporting_qa_summary.csv"))
+  testthat::expect_identical(paths$threshold, file.path(expected$objects, "rpi_dynamic_threshold.rds"))
+  testthat::expect_identical(paths$threshold_reproducibility, file.path(expected$qa, "rpi_dynamic_threshold_reproducibility.csv"))
+  testthat::expect_identical(paths$rpi_class, file.path(expected$objects, "rpi_class_summary.rds"))
+  testthat::expect_identical(paths$metadata, expected$metadata_rds)
+  parent_threshold <- file.path(reporting_root, "objects", "rpi_dynamic_threshold.rds")
+  dir.create(dirname(parent_threshold), recursive = TRUE)
+  writeBin(as.raw(1), parent_threshold)
+  testthat::expect_false(file.exists(paths$threshold))
+  testthat::expect_match(paths$root, run_id, fixed = TRUE)
+})
 
 make_stage2_fixture <- function(path, quarter_groups = 8L, noncontiguous = FALSE) {
   n_weeks <- quarter_groups * 2L
