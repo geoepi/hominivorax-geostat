@@ -59,6 +59,22 @@ expect_error(joint_inla_rasterize_validate_week(nonfinite, 2024L, 1L, cell_id, l
 expect_error(joint_inla_rasterize_validate_week(weekly, 2024L, 1L, cell_id[-1L], NULL), "cell_id set")
 
 target_crs <- "EPSG:4326"
+custom_model_crs <- "+proj=aea +lat_0=20 +lon_0=-75 +lat_1=10 +lat_2=30 +x_0=0 +y_0=0 +datum=WGS84 +units=km +no_defs"
+custom_template <- terra::rast(nrows = 2, ncols = 2, xmin = -75.2, xmax = -74.8,
+                               ymin = 19.8, ymax = 20.2, crs = "EPSG:4326")
+terra::values(custom_template) <- 1:4
+custom_cells <- seq_len(terra::ncell(custom_template))
+custom_xy <- terra::xyFromCell(custom_template, custom_cells)
+custom_lonlat <- sf::st_as_sf(data.frame(x = custom_xy[, 1L], y = custom_xy[, 2L]),
+                              coords = c("x", "y"), crs = "EPSG:4326")
+custom_projected <- sf::st_coordinates(sf::st_transform(custom_lonlat, custom_model_crs))
+custom_grid <- data.frame(cell_id = custom_cells, x = custom_projected[, 1L], y = custom_projected[, 2L])
+custom_coordinate <- joint_inla_rasterize_coordinate_crosscheck(
+  custom_template, custom_grid, custom_model_crs, tolerance = 1e-7
+)
+stopifnot(isTRUE(custom_coordinate$summary$pass[[1L]]),
+          custom_coordinate$summary$maximum_absolute_x_difference[[1L]] <= 1e-7,
+          custom_coordinate$summary$maximum_absolute_y_difference[[1L]] <= 1e-7)
 coordinate <- joint_inla_rasterize_coordinate_crosscheck(template, weekly[c("cell_id", "x", "y")], target_crs, tolerance = 1e-10)
 stopifnot(isTRUE(coordinate$summary$pass[[1L]]), coordinate$summary$maximum_absolute_x_difference[[1L]] <= 1e-10)
 bad_coordinates <- weekly[c("cell_id", "x", "y")]; bad_coordinates$x[[1L]] <- bad_coordinates$x[[1L]] + 1

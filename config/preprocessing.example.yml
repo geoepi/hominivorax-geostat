@@ -4,7 +4,7 @@ project:
 study:
   start_date: '2022-01-01'
   end_date: '2022-12-31'
-  projected_crs: 'EPSG:5070' # Projected metres; choose a CRS appropriate to the study area.
+  projected_crs: '+proj=aea +lat_0=20 +lon_0=-75 +lat_1=10 +lat_2=30 +x_0=0 +y_0=0 +datum=WGS84 +units=km +no_defs'
 temporal:
   start_week: null # Optional YYYY-Www override; otherwise study.start_date is used.
   end_week: auto_last_complete_observation_week # Or YYYY-Www / ISO date for an explicit reproducibility override.

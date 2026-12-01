@@ -4,10 +4,10 @@ load_preprocessing(repo_root)
 
 if (!requireNamespace("INLA", quietly = TRUE)) stop("INLA is required for this regression test")
 
-model_crs <- "EPSG:3857"
+model_crs <- "+proj=aea +lat_0=20 +lon_0=-75 +lat_1=10 +lat_2=30 +x_0=0 +y_0=0 +datum=WGS84 +units=km +no_defs"
 boundary <- sf::st_as_sf(
   sf::st_sfc(sf::st_polygon(list(rbind(
-    c(0, 0), c(10000, 0), c(10000, 10000), c(0, 10000), c(0, 0)
+    c(0, 0), c(10, 0), c(10, 10), c(0, 10), c(0, 0)
   ))), crs = model_crs)
 )
 cfg <- list(
@@ -22,7 +22,7 @@ cfg <- list(
 )
 observations <- data.frame(
   observation_id = 1:2,
-  x = c(2000, 8000), y = c(2000, 8000),
+  x = c(2, 8), y = c(2, 8),
   epiyear = c(2024L, 2024L), epiweek = c(1L, 2L)
 )
 
