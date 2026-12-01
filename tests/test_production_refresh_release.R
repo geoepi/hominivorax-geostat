@@ -322,6 +322,56 @@ test_that("resume starts at each first incomplete stage and reuses accepted upst
   expect_length(production_release_plan(request, list(prepare = list(status = "PASS"), fit = list(status = "PASS"), postfit = list(status = "PASS")))$scheduler_stages, 0L)
 })
 
+test_that("resume artifact validation rejects missing and changed accepted stage artifacts", {
+  root <- tempfile(pattern = "resume-artifact-validation-")
+  input_dir <- file.path(root, "input")
+  stage2_dir <- file.path(root, "stage2")
+  stage3a_dir <- file.path(root, "stage3a")
+  dir.create(input_dir, recursive = TRUE)
+  dir.create(stage2_dir, recursive = TRUE)
+  dir.create(stage3a_dir, recursive = TRUE)
+  observations <- file.path(input_dir, "observations.csv")
+  stage2 <- file.path(stage2_dir, "joint_model_inputs.rds")
+  build <- file.path(stage3a_dir, "joint_inla_build.rds")
+  writeLines("observations", observations)
+  writeLines("stage2", stage2)
+  writeLines("build", build)
+
+  contract <- list(
+    input = list(observations = observations),
+    paths = list(stage2 = stage2_dir, stage3a = stage3a_dir),
+    artifact_inputs = list(),
+    dynamic_dimensions = list(
+      stage2_sha256 = production_release_sha256(stage2),
+      build_sha256 = production_release_sha256(build)
+    )
+  )
+  statuses <- list(prepare = list(
+    status = "PASS",
+    input_artifact = observations,
+    input_sha = production_release_sha256(observations),
+    output_artifact = build,
+    output_sha = production_release_sha256(build)
+  ))
+  expect_identical(
+    production_release_validate_resume_artifacts(contract, statuses)$accepted_stages_rehashed,
+    "prepare"
+  )
+
+  missing <- statuses
+  missing$prepare$output_artifact <- file.path(stage3a_dir, "missing_build.rds")
+  expect_error(
+    production_release_validate_resume_artifacts(contract, missing),
+    "accepted prepare output is missing or not a file"
+  )
+
+  writeLines("changed stage2", stage2)
+  expect_error(
+    production_release_validate_resume_artifacts(contract, statuses),
+    "accepted Stage 2 SHA-256 mismatch"
+  )
+})
+
 test_that("adoption validates checksums, formula, stage lineage, audits, and metadata without loading a fit", {
   fixture <- make_adoption_fixture()
   result <- production_release_validate_adoption(fixture$request, fixture$root, verify_files = TRUE)
