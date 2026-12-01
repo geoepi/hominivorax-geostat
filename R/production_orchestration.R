@@ -270,19 +270,33 @@ production_orchestration_read_config <- function(path, repo_root = getwd()) {
   if (length(setdiff(required_stage_configs, names(cfg$stage_configs)))) stop("Production config requires stage_configs for: ", paste(required_stage_configs, collapse = ", "), call. = FALSE)
   base_dir <- dirname(path)
   resolve_config <- function(value) {
-    candidates <- unique(c(production_orchestration_resolve_path(value, base_dir), production_orchestration_resolve_path(value, repo_root)))
-    candidates[file.exists(candidates)][1L]
+    resolved <- production_orchestration_resolve_path(value, base_dir)
+    if (length(resolved) && file.exists(resolved)) resolved else NA_character_
   }
   cfg$config_path <- path
   cfg$repo_root <- normalizePath(repo_root, mustWork = TRUE)
   cfg$input$observations <- production_orchestration_resolve_path(cfg$input$observations, base_dir)
   if (identical(cfg$workflow_config_version, 2L)) {
+    if (is.null(cfg$input$admin_boundary)) cfg$input$admin_boundary <- cfg$input$study_boundary
     for (name in c("study_boundary", "admin_boundary", "template_raster")) {
       cfg$input[[name]] <- production_orchestration_resolve_path(cfg$input[[name]], base_dir)
     }
-    if (is.null(cfg$input$admin_boundary)) cfg$input$admin_boundary <- cfg$input$study_boundary
     cfg$environmental_data$static_covariates <- lapply(cfg$environmental_data$static_covariates, production_orchestration_resolve_path, base_dir = base_dir)
     cfg$environmental_data$dynamic_covariates <- production_orchestration_dynamic_covariate_paths(cfg$environmental_data$root)
+    file_inputs <- c(
+      observations = cfg$input$observations,
+      study_boundary = cfg$input$study_boundary,
+      admin_boundary = cfg$input$admin_boundary,
+      template_raster = cfg$input$template_raster,
+      stats::setNames(
+        unlist(cfg$environmental_data$static_covariates, use.names = FALSE),
+        paste0("environmental_data.static_covariates.", names(cfg$environmental_data$static_covariates))
+      )
+    )
+    missing_inputs <- names(file_inputs)[!file.exists(file_inputs)]
+    if (length(missing_inputs)) {
+      stop("Configured production input files do not exist for: ", paste(missing_inputs, collapse = ", "), call. = FALSE)
+    }
   }
   cfg$project$output_root <- production_orchestration_resolve_path(cfg$project$output_root, base_dir)
   for (name in required_stage_configs) {
