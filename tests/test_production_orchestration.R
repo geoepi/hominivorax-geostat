@@ -3,6 +3,7 @@ suppressPackageStartupMessages(library(testthat))
 repo_candidates <- unique(c(getwd(), normalizePath(file.path(getwd(), ".."), mustWork = FALSE)))
 repo_root <- repo_candidates[file.exists(file.path(repo_candidates, "R", "production_orchestration.R"))][[1L]]
 source(file.path(repo_root, "R", "production_orchestration.R"), local = .GlobalEnv)
+source(file.path(repo_root, "R", "cds_upstream_provenance.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "postfit_reporting.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "production_validation_gates.R"), local = .GlobalEnv)
 
@@ -122,6 +123,42 @@ make_consolidated_production_fixture <- function(repo_root, end_epiweek = "2024-
   yaml::write_yaml(config, config_path)
   list(root = root, config_path = config_path, document = config, repo_root = repo_root)
 }
+
+test_that("v2 operator configuration drives CDS provenance coverage checks", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  contract <- production_orchestration_contract(fixture$config_path, repo_root, run_id = "cds-contract")
+  expect_true(cds_upstream_provenance_configured(contract))
+  expect_identical(cds_upstream_provenance_dynamic_specs(contract), c(
+    mintemp = file.path(production_orchestration_environment_root(), "era5_mintemp", "weekly"),
+    soilmoist = file.path(production_orchestration_environment_root(), "era5_soilmoist", "weekly"),
+    leafarea = file.path(production_orchestration_environment_root(), "era5_lai_low", "weekly"),
+    rhum = file.path(production_orchestration_environment_root(), "agera5_relhum_min", "weekly")
+  ))
+})
+
+test_that("explicit stage config paths do not fall back to the repository root", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  fixture$document$stage_configs <- list(
+    preprocessing = "config/preprocessing.example.yml",
+    joint_model = "config/joint_model.example.yml",
+    joint_inla = "config/joint_inla.example.yml",
+    fit = "config/joint_inla_fit.example.yml"
+  )
+  yaml::write_yaml(fixture$document, fixture$config_path)
+  expect_error(
+    production_orchestration_read_config(fixture$config_path, repo_root),
+    "Stage config does not exist"
+  )
+})
+
+test_that("v2 config rejects missing selected file inputs before execution", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  unlink(file.path(fixture$root, "data", "roads.tif"))
+  expect_error(
+    production_orchestration_read_config(fixture$config_path, repo_root),
+    "static_covariates.road_density"
+  )
+})
 
 test_that("horizon resolves the last complete epiweek from current observations", {
   observations <- data.frame(date = as.character(as.Date(c("2024-01-01", "2024-01-14", "2024-01-22"))))
