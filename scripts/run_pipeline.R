@@ -478,12 +478,12 @@ if (mode %in% c("submit", "direct", "dry-run")) {
     current_request_sha <- production_release_sha256(attr(refresh_request, "request_path"))
     if (!identical(current_request_sha, attr(refresh_request, "request_sha256"))) stop("Refresh request changed after planning.", call. = FALSE)
     production_release_validate_request_inputs(refresh_request)
-    if (!is.null(resume_arg)) contract$resume_artifact_validation <- production_release_validate_resume_artifacts(contract, status_map(contract))
     if (identical(refresh_request$operation$mode, "adopt")) {
       for (artifact in contract$artifact_inputs) production_release_verify_file(artifact$path, artifact$sha256, artifact$bytes, "registered adoption artifact")
       production_release_verify_file(contract$artifact_storage$registry_manifest, contract$artifact_storage$registry_manifest_sha256, label = "registered artifact manifest")
     }
   }
+  if (!is.null(resume_arg)) contract$resume_artifact_validation <- production_release_validate_resume_artifacts(contract, status_map(contract))
   for (stage in stages_to_run) {
     profile <- contract$scheduler[[stage]]
     dependency <- if (stage == "fit" && !is.null(jobs$prepare)) paste0("afterok:", jobs$prepare) else if (stage == "postfit" && !is.null(jobs$fit)) paste0("afterok:", jobs$fit) else NULL
