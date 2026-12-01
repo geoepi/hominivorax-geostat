@@ -354,7 +354,32 @@ production_orchestration_administrative_support_summary <- function(audit, polic
 
 production_orchestration_read_stage_configs <- function(cfg) {
   production_orchestration_require("yaml")
-  lapply(cfg$stage_configs, function(path) yaml::read_yaml(path))
+  stages <- lapply(cfg$stage_configs, function(path) yaml::read_yaml(path))
+  if (identical(cfg$workflow_config_version, 2L)) {
+    operator_input <- cfg$input
+    preprocessing <- stages$preprocessing
+    preprocessing$inputs <- preprocessing$inputs %||% list()
+    preprocessing$inputs$observations <- cfg$input$observations
+    preprocessing$inputs$observation_mode <- operator_input$observation_mode %||% "raw"
+    preprocessing$inputs$observation_crs <- cfg$spatial$observation_crs
+    preprocessing$inputs$study_boundary <- operator_input$study_boundary
+    preprocessing$inputs$admin_boundary <- operator_input$admin_boundary
+    preprocessing$inputs$admin_column <- operator_input$admin_column %||% NULL
+    preprocessing$inputs$template_raster <- operator_input$template_raster
+    preprocessing$study$projected_crs <- cfg$spatial$model_crs
+    preprocessing$dynamic_covariates <- cfg$environmental_data$dynamic_covariates
+    preprocessing$static_covariates <- cfg$environmental_data$static_covariates
+    stages$preprocessing <- preprocessing
+  }
+  stages
+}
+
+production_orchestration_reporting_boundary_args <- function(contract) {
+  boundary <- contract$settings$stages$preprocessing$inputs$study_boundary
+  if (is.null(boundary) || !length(boundary) || !nzchar(as.character(boundary[[1L]]))) {
+    stop("Post-fit reporting requires the effective preprocessing study boundary.", call. = FALSE)
+  }
+  c("--boundary", as.character(boundary[[1L]]))
 }
 
 production_orchestration_dimension_contract <- function(stage2_path, build_path = NULL) {
@@ -549,17 +574,6 @@ production_orchestration_write_stage_configs <- function(contract) {
   preprocessing$project$output_directory <- paths$stage1
   preprocessing$inputs$observations <- contract$input$observations
   preprocessing$study$projected_crs <- contract$spatial$model_reference_crs
-  if (identical(contract$settings$cfg$workflow_config_version, 2L)) {
-    operator_input <- contract$settings$cfg$input
-    preprocessing$inputs$observation_mode <- operator_input$observation_mode %||% "raw"
-    preprocessing$inputs$observation_crs <- contract$spatial$observation_crs
-    preprocessing$inputs$study_boundary <- operator_input$study_boundary
-    preprocessing$inputs$admin_boundary <- operator_input$admin_boundary
-    preprocessing$inputs$admin_column <- operator_input$admin_column %||% NULL
-    preprocessing$inputs$template_raster <- operator_input$template_raster
-    preprocessing$dynamic_covariates <- contract$settings$cfg$environmental_data$dynamic_covariates
-    preprocessing$static_covariates <- contract$settings$cfg$environmental_data$static_covariates
-  }
   preprocessing$temporal$start_week <- contract$horizon$configured_start_epiweek
   preprocessing$temporal$end_week <- contract$horizon$resolved_final_complete_epiweek
   preprocessing$temporal$end_rule <- NULL
