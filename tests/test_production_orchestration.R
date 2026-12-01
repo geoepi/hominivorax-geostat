@@ -136,6 +136,14 @@ test_that("v2 operator configuration drives CDS provenance coverage checks", {
   ))
 })
 
+test_that("v2 effective boundary is used by post-fit reporting arguments", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  contract <- production_orchestration_contract(fixture$config_path, repo_root, run_id = "effective-boundary")
+  boundary <- normalizePath(file.path(fixture$root, "data", "study_boundary.gpkg"))
+  expect_identical(contract$settings$stages$preprocessing$inputs$study_boundary, boundary)
+  expect_identical(production_orchestration_reporting_boundary_args(contract), c("--boundary", boundary))
+})
+
 test_that("explicit stage config paths do not fall back to the repository root", {
   fixture <- make_consolidated_production_fixture(repo_root)
   fixture$document$stage_configs <- list(
