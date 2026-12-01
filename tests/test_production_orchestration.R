@@ -144,6 +144,15 @@ test_that("v2 effective boundary is used by post-fit reporting arguments", {
   expect_identical(production_orchestration_reporting_boundary_args(contract), c("--boundary", boundary))
 })
 
+test_that("generated stage YAML preserves full-precision model initialization values", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  contract <- production_orchestration_contract(fixture$config_path, repo_root, run_id = "full-precision-yaml")
+  expected_theta <- contract$settings$stages$joint_inla$fit_reference$control_mode$theta
+  contract <- production_orchestration_write_stage_configs(contract)
+  generated <- yaml::read_yaml(contract$generated_configs$joint_inla)
+  expect_identical(generated$fit_reference$control_mode$theta, expected_theta)
+})
+
 test_that("explicit stage config paths do not fall back to the repository root", {
   fixture <- make_consolidated_production_fixture(repo_root)
   fixture$document$stage_configs <- list(
