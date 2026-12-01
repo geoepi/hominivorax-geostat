@@ -27,10 +27,10 @@ production_orchestration_default_stage_configs <- function(repo_root) {
 }
 
 production_orchestration_dynamic_covariate_paths <- function(root) {
-  stats::setNames(
+  as.list(stats::setNames(
     file.path(root, c("era5_mintemp", "era5_soilmoist", "era5_lai_low", "agera5_relhum_min"), "weekly"),
     c("minimum_temperature", "soil_moisture", "leaf_area_low", "relative_humidity")
-  )
+  ))
 }
 
 production_orchestration_assert_custom_crs <- function(value) {
