@@ -162,7 +162,7 @@ test_that("consolidated production config resolves operator paths and explicit w
   expect_identical(preprocessing$temporal$end_week, "2024-W03")
   expect_null(preprocessing$temporal$end_rule)
   expect_identical(preprocessing$study$projected_crs, production_orchestration_model_crs())
-  expect_identical(preprocessing$dynamic_covariates$minimum_temperature,
+  expect_identical(preprocessing$dynamic_covariates[["minimum_temperature"]],
     file.path(production_orchestration_environment_root(), "era5_mintemp", "weekly"))
 })
 
