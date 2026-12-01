@@ -561,7 +561,7 @@ production_orchestration_artifact_path <- function(contract, role) {
 production_orchestration_write_yaml <- function(object, path) {
   production_orchestration_require("yaml")
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  yaml::write_yaml(object, path)
+  yaml::write_yaml(object, path, precision = 17L)
   normalizePath(path, mustWork = TRUE)
 }
 
