@@ -343,7 +343,7 @@ stage_postfit <- function(contract, fit_job_id = "not-under-scheduler") {
       "--phase3-root", contract$paths$raster, "--observation-input", contract$input$observations,
       "--rpi-observations", contract$input$observations, "--rpi-coordinate-source", "lonlat", "--rpi-coordinate-crs", contract$spatial$observation_crs,
       "--structural-root", contract$paths$structural, "--masked-structural-root", contract$paths$masked,
-      "--boundary", contract$settings$stages$preprocessing$inputs$study_boundary,
+      production_orchestration_reporting_boundary_args(contract),
       "--expected-weeks", dims$modeled_weeks, "--expected-cells", dims$supported_cells,
       "--expected-start-week", dims$horizon_start, "--expected-end-week", dims$horizon_end,
       "--temperature-threshold", temperature_threshold, "--fit-job-id", fit_job_id,
@@ -399,7 +399,7 @@ if (mode %in% c("submit", "direct", "dry-run")) {
   if (dry && is.null(refresh_request) && cds_upstream_provenance_configured(contract)) {
     contract <- production_orchestration_attach_cds_provenance(contract, write_files = FALSE)
   }
-  if (!is.null(refresh_request) && identical(refresh_request$operation$mode, "resume")) {
+  if (!is.null(resume_arg)) {
     contract$resume_artifact_validation <- production_release_validate_resume_artifacts(contract, status_map(contract))
   }
   through <- production_orchestration_stage_alias(through_arg)
@@ -478,7 +478,7 @@ if (mode %in% c("submit", "direct", "dry-run")) {
     current_request_sha <- production_release_sha256(attr(refresh_request, "request_path"))
     if (!identical(current_request_sha, attr(refresh_request, "request_sha256"))) stop("Refresh request changed after planning.", call. = FALSE)
     production_release_validate_request_inputs(refresh_request)
-    if (identical(refresh_request$operation$mode, "resume")) contract$resume_artifact_validation <- production_release_validate_resume_artifacts(contract, status_map(contract))
+    if (!is.null(resume_arg)) contract$resume_artifact_validation <- production_release_validate_resume_artifacts(contract, status_map(contract))
     if (identical(refresh_request$operation$mode, "adopt")) {
       for (artifact in contract$artifact_inputs) production_release_verify_file(artifact$path, artifact$sha256, artifact$bytes, "registered adoption artifact")
       production_release_verify_file(contract$artifact_storage$registry_manifest, contract$artifact_storage$registry_manifest_sha256, label = "registered artifact manifest")
