@@ -144,7 +144,7 @@ test_that("consolidated production config resolves operator paths and explicit w
   expect_identical(cfg$input$study_boundary, normalizePath(file.path(fixture$root, "data", "study_boundary.gpkg")))
   expect_identical(cfg$input$admin_boundary, cfg$input$study_boundary)
   expect_identical(cfg$stage_configs$joint_model, normalizePath(file.path(repo_root, "config", "joint_model.example.yml")))
-  expect_identical(cfg$environmental_data$dynamic_covariates$minimum_temperature,
+  expect_identical(cfg$environmental_data$dynamic_covariates[["minimum_temperature"]],
     file.path(production_orchestration_environment_root(), "era5_mintemp", "weekly"))
 
   contract <- production_orchestration_contract(fixture$config_path, repo_root, run_id = "explicit-window")
@@ -169,6 +169,10 @@ test_that("consolidated production config resolves operator paths and explicit w
 test_that("the model specification identity does not vary with observation file or analysis window", {
   first <- make_consolidated_production_fixture(repo_root, "2024-W02", "first.csv")
   second <- make_consolidated_production_fixture(repo_root, "2024-W03", "second.csv")
+  utils::write.csv(data.frame(
+    date = as.character(as.Date(c("2024-01-01", "2024-01-21"))),
+    lon = c(-90, -91), lat = c(30, 31)
+  ), file.path(second$root, "data", "second.csv"), row.names = FALSE)
   first_contract <- production_orchestration_contract(first$config_path, repo_root, run_id = "first-window")
   second_contract <- production_orchestration_contract(second$config_path, repo_root, run_id = "second-window")
   expect_identical(first_contract$model_specification, second_contract$model_specification)
