@@ -1,84 +1,77 @@
-# Atlas GeoStat refresh and artifact-retention policy
+# HGE operational retention policy
 
-Audit date: 2026-11-27
+Policy revision: 2026-12-02
 
-This policy separates routine data refreshes from scientific model revisions.
-The repository implements these rules as metadata and a read-only
-cleanup-eligibility report. It does not authorize deletion or change current
-production retention.
+This policy governs operational retention in the Hominivorax GeoStat (HGE)
+project. It supersedes discretionary retention rules introduced during the
+W44 refresh and release-framework development. HGE retains successful
+scientific results, the reproducibility evidence needed for their intended
+use, current source code, and operationally required inputs. HGE does not
+routinely retain the history of every development activity.
 
-## Release classes
+## Successful qualified executions
 
-### ROUTINE_REFRESH
+Retain the fitted models, essential inputs or stable input references,
+scientific outputs, validation results, configuration identity, and
+reproducibility provenance needed for the result's intended use. Preserve
+independent scientific model identities and the evidence required to reproduce
+and compare retained results. Do not replace a fitted artifact in place or
+silently alter its provenance.
 
-Use only when the approved model specification is unchanged: same likelihood, fixed effects, random effects, priors, spatial/temporal structure, and product semantics; only observations, environmental inputs, or the analysis endpoint advance. Record and compare a model-specification digest before using this class. W44 is provisionally a routine refresh of the original model if the specification digest matches; preserve it as a qualified scientific result and use the completed versioned provenance reconciliation without rewriting source records.
+Retention needed for a publication, funder, data license, institutional
+policy, law, contract, or other applicable external data-management obligation
+must be followed. Record and distinguish those applicable external
+requirements from discretionary HGE governance; do not invent a project
+expiration period when no external requirement applies.
 
-### MODEL_REVISION
+## Failed, incomplete, and experimental executions
 
-Use when scientific structure or assumptions change, including fixed effects, likelihood, random effects, priors, hyperparameters, spatial/temporal definitions, or consequential product semantics. Assign a new model version and preserve the qualification evidence and artifacts required to reproduce and compare it. Do not expire it under routine-refresh rules.
+Failed, incomplete, or experimental executions, superseded working
+configurations, temporary analyses, debugging artifacts, and abandoned
+worktrees may be retired after confirming all of the following:
 
-## Routine-refresh retention
+1. No current execution, active job, or operational consumer refers to them.
+2. They contain no unique successful scientific result designated for
+   retention.
+3. They are not needed to reproduce a retained qualified result.
+4. Their deletion does not violate an applicable external requirement.
 
-- Current qualified release: retain the fit, required upstream inputs, immutable release manifest, product package, checksums, qualification evidence, and compact execution logs.
-- Immediately superseded release: retain the full rollback set for at least 90 days and at least two later qualified refresh cycles, whichever is longer. Keep the immediately previous qualified fit and product package available throughout that interval.
-- Older superseded runs: after the rollback window, retain compact run manifests, input/config/code identities, product checksums, gate summaries, and job-log metadata indefinitely or under publication/funder requirements. Retain large fit/intermediate/product payloads only where reproducibility, publication, or a live consumer requires them.
-- Stage 1 through Stage 3A: retain with the current release and rollback set. After the window, keep them only if required to reproduce the fit or scientific results; otherwise retain their checksums, lineage, configuration, and regeneration instructions.
-- Stage 3B fit: retain current and rollback fits; do not replace a fit in place. Older routine fits may be eligible for retirement only after a checksum-verified replacement, consumer update, and evidence review.
-- Prediction and reporting products: retain current and rollback accepted packages. Do not treat diagnostic or partial outputs as qualified products.
-- Successful Slurm logs: retain compact status and log checksums for one year; keep full logs through the rollback window and longer if needed for a publication or audit. Failed-job logs remain until root cause is closed and for at least one year after closure.
-- Failed execution directories: preserve the manifest, status, logs, and smallest evidence set needed to explain the failure. Review large partial payloads after 90 days, but remove only after the failed run is closed and no active consumer/job refers to them.
-- Worktrees and validation clones: retain through their PR/qualification decision. After merge or closure, retain validation evidence and untracked user outputs; review the checkout for archival or owner-authorized cleanup after 30 days and a reference scan. A clean Git status alone is not grounds for removal.
+These checks protect active dependencies, successful results, reproducibility,
+and external obligations. A historical troubleshooting investigation,
+root-cause closure, elapsed time, or number of later refreshes is not a
+prerequisite for routine disposition.
 
-## MODEL_REVISION retention
+## Routine lifecycle cleanup
 
-Retain each approved model revision as an independent scientific identity. Keep the fit and the exact upstream artifacts/configuration/code/environment records needed to reproduce it, its qualification and predictive-validation evidence, and its principal publication products. Preserve model-comparison products and known limitations. Retain according to publication, funder, data-license, and institutional policy; do not apply the 90-day routine refresh expiry. Store revision metadata and artifact manifests in immutable locations.
+Cleanup is a normal part of completing engineering work. At workflow
+completion, retain successful outputs and necessary provenance; remove
+disposable failed attempts, temporary worktrees, and generated debugging
+material; and consolidate authoritative configuration and documentation
+without accumulating redundant historical files.
 
-C1 and the frozen historical fit remain separate scientific identities. The C1 result is archived and not selected for production. Do not merge C1 or W44 evidence into a generic “latest” folder.
+The implementing engineer is responsible for routine operational cleanup
+after the four disposition checks pass. The project owner retains authority
+over disposal of scientific outputs and exceptions. Preserve source-code
+regression tests that protect current functionality; remove only obsolete or
+generated testing artifacts.
 
-## Required provenance for every retained release
+The cleanup eligibility report is read-only. It recommends routine cleanup
+only for explicitly classified disposable material when all four disposition
+checks are affirmatively clear. A false, missing, or unrecognized check leaves
+the candidate unresolved. Qualified results, scientific outputs, source code,
+regression tests, and retained evidence are protected. The report performs no
+deletion. It does not require a replacement artifact unless that artifact is
+needed to reproduce a retained qualified result; that need is captured by the
+provenance check.
 
-Record model and specification IDs/digests; refresh class; observation/environmental release IDs and hashes; analysis window; code commit; configuration hash; runtime/environment identity; stage paths and checksums; fit job and SHA; fit-health/extraction/predictive-validation evidence; reporting and product hashes; release qualification state; active/rollback event references. Secrets and private credential values must never enter manifests or reports.
+## Evidence and external requirements
 
-## Cleanup eligibility gate
+The report's `reviewed_on` field records when the eligibility review was
+prepared; it does not affect eligibility. Its inventory records the artifact
+path, classification, the four disposition checks, and optional size and
+supporting evidence. Historical job identifiers, closed incidents, and
+historical path references are provenance and do not block cleanup by
+themselves. Current references must still be affirmatively cleared.
 
-A candidate is eligible for a future cleanup review only when all conditions are met:
-
-1. no active Slurm job or open workflow refers to the path;
-2. the artifact is not the current release, rollback set, distinct model revision, publication source, or required validation evidence;
-3. source and downstream consumer searches are complete, with owner confirmation for private/local consumers;
-4. retained replacement artifacts and manifests have been checksum-verified and can be read by intended consumers;
-5. the scientific and operational retention requirement has expired;
-6. the deletion set and estimated savings are reviewed and explicitly authorized by the data owner;
-7. the cleanup is logged with paths, hashes, reason, approver, and date.
-
-Never infer that similar names, equal sizes, a clean checkout, or an old timestamp makes an artifact disposable. Deletion must be a separate reviewed implementation, not an automatic side effect of a refresh.
-
-## Current candidate disposition
-
-- Exact duplicate jcat_2025-10-25.rds pair: 6.10 GiB can be saved if local/private references are cleared and the retained canonical path is selected.
-- Two 56 MiB reporting trees: hash and manifest comparison still required.
-- Similar-size extraction files and historical runs: not proven duplicates.
-- Validation clones and worktrees: retain until PR/evidence review.
-- W44 registry copy: not currently present; avoid a permanent second copy by deciding the artifact-store contract before promotion.
-
-The release framework reports eligibility and estimated recoverable storage
-for review. It never removes files. No cleanup was run and no production
-retention was changed.
-
-## Implemented metadata checks
-
-The report requires an owner, byte count, classification, known source
-references, downstream consumers, retention start date, count of subsequent
-qualified refreshes, active-job references, replacement path and SHA-256,
-replacement-verification flag, scientific-preservation flag, and duplicate
-finding. A candidate is eligible for review only when it is a superseded
-routine refresh, both the 90-day and two-refresh conditions have elapsed,
-references and consumers are resolved, a verified replacement is recorded,
-and neither preservation nor duplicate review blocks it. The report records
-blockers, estimated recoverable bytes, and required owner/governance approval.
-It performs no deletion.
-
-The confirmed duplicate model-file pair remains an audit finding until
-consumer references are resolved. C1, frozen scientific models, failed-run
-evidence, and open qualification work are not subject to routine-refresh
-expiry.
+This policy does not establish a recurring retention-monitoring system,
+additional registry, schedule, or administrative approval layer.

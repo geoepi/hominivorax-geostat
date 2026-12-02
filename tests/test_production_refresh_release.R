@@ -572,31 +572,114 @@ test_that("canonical directories preserve accepted products and separate the reg
   expect_error(production_release_canonical_directories(dirname(root)), "production_runs")
 })
 
-test_that("cleanup eligibility is conservative, cycle-aware, and report-only", {
-  replacement_sha <- paste(rep("a", 64L), collapse = "")
-  candidates <- data.frame(
-    path = c("/archive/old-fit.rds", "/archive/c1-fit.rds", "/archive/duplicate.rds"),
-    classification = c("ROUTINE_REFRESH_SUPERSEDED", "MODEL_REVISION", "ROUTINE_REFRESH_SUPERSEDED"),
-    bytes = c(1024, 2048, 4096),
-    owner = c("project", "project", "project"),
-    known_source_references = c("none", "none", "none"),
-    downstream_consumers = c("none", "none", "CHIME"),
-    retention_start_date = c("2026-01-01", "2025-01-01", "2026-01-01"),
-    subsequent_qualified_refreshes = c(2, 9, 2),
-    active_job_references = c("none", "none", "none"),
-    replacement_path = c("/archive/current-fit.rds", "/archive/current-c1.rds", "/archive/current-fit.rds"),
-    replacement_sha256 = replacement_sha,
-    replacement_verified = TRUE,
-    scientific_preservation_required = c(FALSE, TRUE, FALSE),
-    duplicate_finding = c(FALSE, FALSE, TRUE),
+cleanup_inventory <- function(classification = "FAILED_EXECUTION", n = length(classification),
+                             current = rep(TRUE, n), scientific = rep(TRUE, n),
+                             provenance = rep(TRUE, n), external = rep(TRUE, n),
+                             bytes = rep(1024, n), path = paste0("/archive/candidate-", seq_len(n))) {
+  data.frame(
+    path = path,
+    classification = classification,
+    current_references_clear = current,
+    retained_scientific_results_clear = scientific,
+    retained_qualified_provenance_clear = provenance,
+    external_requirements_clear = external,
+    bytes = bytes,
     stringsAsFactors = FALSE
   )
-  before <- file.exists(candidates$path)
-  report <- production_release_cleanup_eligibility(candidates, as_of = as.Date("2026-11-27"))
-  expect_identical(report$retention_eligible, c(TRUE, FALSE, FALSE))
-  expect_identical(report$estimated_recoverable_bytes, c(1024, 0, 0))
-  expect_true(all(report$required_approval == "EXPLICIT_OWNER_AND_GOVERNANCE_APPROVAL"))
-  expect_identical(file.exists(candidates$path), before)
+}
+
+test_that("cleanup eligibility requires the four disposition checks and is report-only", {
+  temporary <- tempfile()
+  writeLines("disposable candidate fixture", temporary)
+  on.exit(unlink(temporary), add = TRUE)
+
+  candidates <- cleanup_inventory(
+    classification = c("FAILED_EXECUTION", "INCOMPLETE_EXECUTION", "EXPERIMENTAL_EXECUTION"),
+    n = 3L
+  )
+  candidates$path[[1L]] <- temporary
+  candidates$retention_start_date <- c("2030-01-01", "2020-01-01", NA)
+  candidates$subsequent_qualified_refreshes <- c(0L, 99L, NA)
+  candidates$historical_job_references <- c("closed-job-1", "closed-job-2", "none")
+  candidates$closed_incident_ids <- c("incident-1", "none", "incident-3")
+
+  before <- file.exists(temporary)
+  report <- production_release_cleanup_eligibility(candidates, as_of = as.Date("2026-12-02"))
+  expect_identical(report$cleanup_eligible, c(TRUE, TRUE, TRUE))
+  expect_identical(report$disposition, rep("ELIGIBLE_ROUTINE_CLEANUP", 3L))
+  expect_identical(report$estimated_recoverable_bytes, c(1024, 1024, 1024))
+  expect_identical(report$reviewed_on, rep("2026-12-02", 3L))
+  expect_identical(file.exists(temporary), before)
+})
+
+test_that("false and unresolved disposition checks block each routine-cleanup class", {
+  fields <- c(
+    "current_references_clear",
+    "retained_scientific_results_clear",
+    "retained_qualified_provenance_clear",
+    "external_requirements_clear"
+  )
+  blocked <- do.call(rbind, lapply(fields, function(field) {
+    candidate <- cleanup_inventory()
+    candidate[[field]] <- FALSE
+    candidate
+  }))
+  unresolved <- do.call(rbind, lapply(fields, function(field) {
+    candidate <- cleanup_inventory()
+    candidate[[field]] <- "unknown"
+    candidate
+  }))
+  unresolved$current_references_clear[1L] <- "unrecognized"
+
+  blocked_report <- production_release_cleanup_eligibility(blocked)
+  unresolved_report <- production_release_cleanup_eligibility(unresolved)
+  expect_false(any(blocked_report$cleanup_eligible))
+  expect_false(any(unresolved_report$cleanup_eligible))
+  expect_true(all(blocked_report$disposition == "UNRESOLVED"))
+  expect_true(all(unresolved_report$disposition == "UNRESOLVED"))
+  expect_true(all(nzchar(blocked_report$blocking_conditions)))
+  expect_true(all(nzchar(unresolved_report$blocking_conditions)))
+})
+
+test_that("qualified results, source code, and regression tests remain protected", {
+  candidates <- cleanup_inventory(
+    classification = c(
+      "ROUTINE_REFRESH_SUPERSEDED", "MODEL_REVISION", "QUALIFIED_OUTPUT",
+      "SOURCE_CODE", "REGRESSION_TEST"
+    ),
+    n = 5L
+  )
+  report <- production_release_cleanup_eligibility(candidates)
+  expect_false(any(report$cleanup_eligible))
+  expect_identical(report$disposition, rep("PROTECTED", 5L))
+  expect_true(all(grepl("protected", report$blocking_conditions, fixed = TRUE)))
+})
+
+test_that("unknown classifications stay unresolved and size is only an estimate", {
+  candidates <- cleanup_inventory(classification = c("UNCLASSIFIED", "FAILED_EXECUTION", "FAILED_EXECUTION"), n = 3L)
+  candidates$bytes <- c(NA, "invalid", 1024)
+  candidates$path[[3L]] <- ""
+  report <- production_release_cleanup_eligibility(candidates)
+  expect_identical(report$disposition, c("UNRESOLVED", "ELIGIBLE_ROUTINE_CLEANUP", "UNRESOLVED"))
+  expect_identical(report$cleanup_eligible, c(FALSE, TRUE, FALSE))
+  expect_true(is.na(report$estimated_recoverable_bytes[[2L]]))
+  expect_match(report$blocking_conditions[[3L]], "artifact path is missing")
+})
+
+test_that("cleanup inventory requires explicit review fields and report date does not gate eligibility", {
+  candidates <- cleanup_inventory()
+  candidates$retention_start_date <- "2099-12-31"
+  candidates$subsequent_qualified_refreshes <- 0L
+  early <- production_release_cleanup_eligibility(candidates, as_of = as.Date("2020-01-01"))
+  late <- production_release_cleanup_eligibility(candidates, as_of = as.Date("2099-12-31"))
+  expect_identical(early$cleanup_eligible, TRUE)
+  expect_identical(late$cleanup_eligible, TRUE)
+  expect_identical(early$reviewed_on, "2020-01-01")
+  expect_identical(late$reviewed_on, "2099-12-31")
+  expect_error(
+    production_release_cleanup_eligibility(candidates[, c("path", "classification")]),
+    "required disposition review fields"
+  )
 })
 
 test_that("production configuration compatibility reports output mismatches", {

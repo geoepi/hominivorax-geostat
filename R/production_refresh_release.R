@@ -272,63 +272,85 @@ production_release_cleanup_eligibility <- function(candidates, as_of = Sys.Date(
   if (is.character(candidates) && length(candidates) == 1L) {
     candidates <- utils::read.csv(candidates, stringsAsFactors = FALSE, check.names = FALSE)
   }
-  required <- c("path", "classification", "bytes", "owner", "known_source_references",
-                "downstream_consumers", "retention_start_date", "subsequent_qualified_refreshes",
-                "active_job_references", "replacement_path", "replacement_sha256",
-                "replacement_verified", "scientific_preservation_required", "duplicate_finding")
+  required <- c("path", "classification", "current_references_clear",
+                "retained_scientific_results_clear", "retained_qualified_provenance_clear",
+                "external_requirements_clear")
   if (!is.data.frame(candidates) || !all(required %in% names(candidates))) {
-    stop("Cleanup candidate inventory lacks required read-only review fields.", call. = FALSE)
+    stop("Cleanup candidate inventory lacks required disposition review fields.", call. = FALSE)
   }
   if (!inherits(as.Date(as_of), "Date") || length(as.Date(as_of)) != 1L || is.na(as.Date(as_of))) {
     stop("as_of must be one valid calendar date.", call. = FALSE)
   }
-  text_values <- function(x) {
-    value <- trimws(as.character(x))
-    is.na(value) | !nzchar(value) | tolower(value) %in% c("none", "[]", "null", "na")
+  clearance_fields <- c(
+    current_references_clear = "current references remain",
+    retained_scientific_results_clear = "a successful scientific result is designated for retention",
+    retained_qualified_provenance_clear = "the artifact is needed to reproduce a retained qualified result",
+    external_requirements_clear = "an applicable external retention requirement remains"
+  )
+  routine_cleanup_classes <- c(
+    "FAILED_EXECUTION", "INCOMPLETE_EXECUTION", "EXPERIMENTAL_EXECUTION",
+    "TEMPORARY_WORKTREE", "TEMPORARY_CONFIGURATION", "SUPERSEDED_WORKING_CONFIGURATION",
+    "TEMPORARY_ANALYSIS", "DEBUGGING_ARTIFACT", "GENERATED_TEST_ARTIFACT"
+  )
+  protected_classes <- c(
+    "SUCCESSFUL_QUALIFIED_EXECUTION", "QUALIFIED_EXECUTION", "QUALIFIED_RESULT",
+    "QUALIFIED_OUTPUT", "QUALIFIED_RELEASE", "ROUTINE_REFRESH",
+    "ROUTINE_REFRESH_SUPERSEDED", "MODEL_REVISION", "SOURCE_CODE",
+    "REGRESSION_TEST", "SOURCE_REGRESSION_TEST", "RETAINED_VALIDATION_EVIDENCE",
+    "REPRODUCIBILITY_PROVENANCE", "SCIENTIFIC_OUTPUT"
+  )
+  clear_value <- function(x) {
+    value <- tolower(trimws(as.character(x)))
+    if (!length(value) || is.na(value) ||
+        value %in% c("", "unknown", "unresolved", "na", "n/a", "null")) return(NA)
+    if (value %in% c("true", "1", "yes")) return(TRUE)
+    if (value %in% c("false", "0", "no")) return(FALSE)
+    NA
   }
-  bool_value <- function(x) tolower(as.character(x)) %in% c("true", "1", "yes")
   rows <- lapply(seq_len(nrow(candidates)), function(i) {
     item <- candidates[i, , drop = FALSE]
+    artifact_path <- trimws(as.character(item$path[[1L]]))
+    if (is.na(artifact_path)) artifact_path <- ""
+    classification <- toupper(trimws(as.character(item$classification[[1L]])))
+    if (is.na(classification)) classification <- ""
+    protected <- classification %in% protected_classes
+    known_routine_class <- classification %in% routine_cleanup_classes
     blocks <- character()
-    bytes <- suppressWarnings(as.numeric(item$bytes[[1L]]))
-    cycles <- suppressWarnings(as.integer(item$subsequent_qualified_refreshes[[1L]]))
-    start <- suppressWarnings(as.Date(as.character(item$retention_start_date[[1L]])))
-    classification <- toupper(as.character(item$classification[[1L]]))
-    if (!is.finite(bytes) || bytes < 0) blocks <- c(blocks, "artifact size is missing or invalid")
-    if (text_values(item$owner[[1L]])) blocks <- c(blocks, "owner is unknown")
-    if (!identical(classification, "ROUTINE_REFRESH_SUPERSEDED")) blocks <- c(blocks, "routine-refresh retention does not apply to this classification")
-    if (is.na(start) || as.Date(as_of) < start + 90L) blocks <- c(blocks, "90-day retention period has not expired")
-    if (is.na(cycles) || cycles < 2L) blocks <- c(blocks, "two subsequent qualified refreshes are not recorded")
-    if (!text_values(item$known_source_references[[1L]])) blocks <- c(blocks, "source references remain unresolved")
-    if (!text_values(item$downstream_consumers[[1L]])) blocks <- c(blocks, "downstream consumers remain unresolved")
-    if (!text_values(item$active_job_references[[1L]])) blocks <- c(blocks, "active or historical job references require review")
-    if (text_values(item$replacement_path[[1L]]) || !production_release_is_sha256(item$replacement_sha256[[1L]]) ||
-        !bool_value(item$replacement_verified[[1L]])) blocks <- c(blocks, "verified replacement artifact is absent")
-    if (bool_value(item$scientific_preservation_required[[1L]])) blocks <- c(blocks, "scientific preservation requirements apply")
-    if (bool_value(item$duplicate_finding[[1L]])) blocks <- c(blocks, "confirmed duplicate finding is retained pending consumer resolution")
-    eligible <- !length(blocks)
+    bytes <- if ("bytes" %in% names(item)) suppressWarnings(as.numeric(item$bytes[[1L]])) else NA_real_
+    if (!length(bytes) || !is.finite(bytes) || bytes < 0) bytes <- NA_real_
+
+    if (protected) {
+      blocks <- "qualified scientific results, source code, and retained evidence are protected"
+    } else {
+      if (!nzchar(artifact_path)) blocks <- c(blocks, "artifact path is missing")
+      if (!known_routine_class) {
+        blocks <- c(blocks, "classification is not designated for routine cleanup")
+      }
+      if (known_routine_class) for (field in names(clearance_fields)) {
+        status <- clear_value(item[[field]][[1L]])
+        if (is.na(status)) {
+          blocks <- c(blocks, paste(field, "is unresolved"))
+        } else if (!status) {
+          blocks <- c(blocks, clearance_fields[[field]])
+        }
+      }
+    }
+
+    eligible <- nzchar(artifact_path) && known_routine_class && !protected && !length(blocks)
     data.frame(
-      path = as.character(item$path[[1L]]),
+      path = artifact_path,
       classification = classification,
-      bytes = bytes,
-      owner = as.character(item$owner[[1L]]),
-      known_source_references = as.character(item$known_source_references[[1L]]),
-      downstream_consumers = as.character(item$downstream_consumers[[1L]]),
-      retention_eligible = eligible,
-      scientific_preservation_required = bool_value(item$scientific_preservation_required[[1L]]),
-      active_job_references = as.character(item$active_job_references[[1L]]),
-      verified_replacement = bool_value(item$replacement_verified[[1L]]),
+      cleanup_eligible = eligible,
+      disposition = if (protected) "PROTECTED" else if (eligible) "ELIGIBLE_ROUTINE_CLEANUP" else "UNRESOLVED",
       estimated_recoverable_bytes = if (eligible) bytes else 0,
       blocking_conditions = paste(blocks, collapse = "; "),
-      required_approval = "EXPLICIT_OWNER_AND_GOVERNANCE_APPROVAL",
-      as_of = as.character(as.Date(as_of)),
+      reviewed_on = as.character(as.Date(as_of)),
       stringsAsFactors = FALSE
     )
   })
   if (!length(rows)) return(data.frame())
   do.call(rbind, rows)
 }
-
 production_release_discover_active <- function(active_state_path, verify_artifact = FALSE) {
   state <- production_release_active_state(active_state_path)
   production_release_verify_file(state$configuration_path, state$configuration_sha256,
