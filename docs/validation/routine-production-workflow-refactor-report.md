@@ -59,10 +59,12 @@ The historic model lineage and generated custom-Albers configuration retained th
 
 The W39 run, all historical W44 attempts, and the separate older W29 acceptance directory remain preserved. The accompanying CSV is a proposed disposition only; it performs no cleanup.
 
-## Remaining production gates
+## SAE decision ledger and remaining qualification
 
-The final-source Prepare must pass on the report-bearing revision using a separate output directory and the same real W44 observations and verified environmental products. Its manifest and gate audits must be reviewed before any Fit request.
+The September 24, 2026 project handoff adjudicates the exact INLA message `iterative process seems to diverge, 'vb.correction' is aborted` as `INLA_EXPERIMENTAL_VB_WARNING`. It is retained in computational provenance and is nonblocking by itself when the established Fit and fit-health criteria pass. This decision does not override any independent convergence, numerical, provenance, finite-value, or fit-health failure. No Fit rerun or model change is warranted solely by this warning.
 
-A single W44 Fit and dependent Post-fit attempt is the maximum authorized qualification path. Before submission, the final Prepare dimensions and coverage, model/CRS comparability, available storage, and historical resource evidence must be reconciled at the HPC approval gate. No Fit, Post-fit, production activation, or historical cleanup has been authorized by this report.
+For run `20261201_043020_f703117f`, Fit job `21386758` completed with exit code `0:0` in 9h54m24s. The pinned source was `f703117f34e0d9df9b84ac122271a10f1b7ac320`; operator configuration SHA-256 was `54963bcee4b8e2887511dc30a92f24ef9733d24aed70c66c4e9fd51e79087815`. The fit artifact SHA-256 `9496c2588d6404ab8617c93ffd9fd6669eb160c2d1e17ae641902e64a4421312` was reverified. Automated fit health recorded 21 PASS, 0 WARNING, and 0 FAIL; the Fit gate was `PASS_WITH_WARNINGS`.
 
-The historically qualified W44 artifacts remain unchanged. No numerical equivalence between the custom-Albers run and the historical EPSG:5070 lineage is asserted, and the campaign is not yet classified `HGE_ROUTINE_PRODUCTION_WORKFLOW_QUALIFIED`.
+The preserved Slurm stderr log `logs/fit-21386758.err` contains two occurrences of `INLA_EXPERIMENTAL_VB_WARNING`. The other warning-like lines are Atlas GEOS/SF/Terra runtime notices and are classified separately; no independent numerical failure is evident in the recorded Fit audit, health checks, or stderr. The exact warning text and counts remain in the run log. Future automated Fit-health audits will write a companion warning-provenance CSV and metadata record; qualification reports use the same classifier. The two authorized preflight warnings about prior-supported cattle RW2 levels and the absence of a required historical fit artifact remain separately retained.
+
+Conditional Post-fit job `21393523` has been submitted with the authorized 4 CPU / 128G / 12h allocation. Qualification remains pending the Post-fit gates and all 18 product categories. No production activation or historical cleanup has been performed, and this run is not yet classified `HGE_ROUTINE_PRODUCTION_WORKFLOW_QUALIFIED`.

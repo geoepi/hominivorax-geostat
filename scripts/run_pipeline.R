@@ -266,7 +266,8 @@ stage_fit <- function(contract) {
       eq("repo-root", repo_root), eq("fit", file.path(contract$paths$stage3b, "joint_model_fit.rds")),
       eq("build", file.path(contract$paths$stage3a, "joint_inla_build.rds")),
       eq("stage2", file.path(contract$paths$stage2, "joint_model_inputs.rds")),
-      eq("output-dir", contract$paths$fit_health), eq("run-id", contract$run_id)
+      eq("output-dir", contract$paths$fit_health), eq("run-id", contract$run_id),
+      eq("stderr", file.path(contract$paths$logs, paste0("fit-", Sys.getenv("SLURM_JOB_ID", unset = ""), ".err")))
     ))
     contract <- record_gate(contract, production_gate_fit(contract))
     production_orchestration_write_status(contract, "fit", if (identical(contract$fit_gate_status, "PASS_WITH_WARNINGS")) "WARNING" else "PASS", start_time = start, input_artifact = file.path(contract$paths$stage3a, "joint_inla_build.rds"), output_artifact = file.path(contract$paths$stage3b, "joint_model_fit.rds"))

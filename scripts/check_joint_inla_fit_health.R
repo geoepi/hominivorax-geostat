@@ -27,6 +27,26 @@ stage2_path <- normalizePath(option("stage2"), mustWork = TRUE)
 fit_metadata_path <- normalizePath(option("metadata", file.path(dirname(fit_path), "joint_model_fit_metadata.rds")), mustWork = FALSE)
 output_dir <- normalizePath(option("output-dir"), mustWork = FALSE)
 run_id <- option("run-id")
+stderr_path <- option("stderr")
+if (is.null(stderr_path)) {
+  slurm_job_id <- Sys.getenv("SLURM_JOB_ID", unset = "")
+  if (nzchar(slurm_job_id)) {
+    stderr_path <- file.path(dirname(output_dir), "logs", paste0("fit-", slurm_job_id, ".err"))
+  }
+}
+stderr_available <- is.character(stderr_path) && length(stderr_path) == 1L &&
+  !is.na(stderr_path) && nzchar(stderr_path) && file.exists(stderr_path)
+stderr_path_recorded <- if (stderr_available) {
+  normalizePath(stderr_path, mustWork = TRUE)
+} else if (is.character(stderr_path) && length(stderr_path) == 1L && !is.na(stderr_path) && nzchar(stderr_path)) {
+  stderr_path
+} else {
+  NA_character_
+}
+stderr_lines <- if (stderr_available) readLines(stderr_path_recorded, warn = FALSE) else character()
+warning_provenance <- joint_inla_fit_warning_provenance(
+  stderr_lines, stderr_path_recorded, available = stderr_available
+)
 if (dir.exists(output_dir) && length(list.files(output_dir, all.files = TRUE, recursive = TRUE, no.. = TRUE)) && !flag("overwrite")) {
   stop("Refusing to write fit-health outputs into a non-empty directory without --overwrite: ", output_dir)
 }
@@ -197,6 +217,7 @@ if (is.list(fit$misc) && !is.null(fit$misc$warnings)) warnings <- as.character(f
 add("fit_warnings_recorded", if (length(warnings)) "WARNING" else "PASS", if (length(warnings)) paste(warnings, collapse = " | ") else "none", "recorded provenance", "Warnings are reported as nonblocking provenance; they do not change the model.")
 
 audit <- do.call(rbind, checks)
+warning_provenance_path <- file.path(output_dir, paste0("fit_warning_provenance_", run_id, ".csv"))
 summary <- list(
   run_id = run_id, generated_utc = format(Sys.time(), tz = "UTC"), hostname = unname(Sys.info()[["nodename"]]),
   fit_path = fit_path, fit_size_bytes = unname(fit_size), fit_sha256 = fit_sha256,
@@ -213,12 +234,22 @@ summary <- list(
     restart_source = restart_source
   ),
   warnings = warnings, audit = audit,
+  stderr_warning_provenance = list(
+    source_log = if (stderr_available) stderr_path_recorded else NA_character_,
+    path = warning_provenance_path,
+    records = warning_provenance,
+    class_counts = as.list(table(warning_provenance$warning_class))
+  ),
   counts = list(pass = sum(audit$status == "PASS"), warning = sum(audit$status == "WARNING"), fail = sum(audit$status == "FAIL"))
 )
 audit_path <- file.path(output_dir, paste0("fit_health_", run_id, ".csv"))
 metadata_path <- file.path(output_dir, paste0("fit_health_", run_id, "_metadata.rds"))
 utils::write.csv(audit, audit_path, row.names = FALSE, na = "")
+utils::write.csv(warning_provenance, warning_provenance_path, row.names = FALSE, na = "")
 saveRDS(summary, metadata_path)
 cat("Stage 3B fit health: PASS=", sum(audit$status == "PASS"), ", WARNING=", sum(audit$status == "WARNING"), ", FAIL=", sum(audit$status == "FAIL"), "\n", sep = "")
-cat("Audit: ", audit_path, "\nMetadata: ", metadata_path, "\n", sep = "")
+cat("Audit: ", audit_path, "\nWarning provenance: ", warning_provenance_path, "\nMetadata: ", metadata_path, "\n", sep = "")
+cat("Fit stderr warning classes: ",
+    paste(names(table(warning_provenance$warning_class)), as.integer(table(warning_provenance$warning_class)),
+          sep = "=", collapse = ";"), "\n", sep = "")
 if (any(audit$status == "FAIL")) stop("Stage 3B fit-health gate failed.")

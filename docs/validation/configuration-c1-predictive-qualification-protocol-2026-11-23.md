@@ -30,7 +30,9 @@ Classify the result as `C1_PREDICTIVE_VALIDATION_SUPPORTED` only if technical ga
 
 ## Fit warning
 
-Retain the exact completed-fit warning text and classify it as `INLA_EXPERIMENTAL_VB_WARNING`. Per the project-owner instruction, do not treat it as a failed fit and do not investigate it by running additional fits.
+The September 24, 2026 project handoff classifies the exact INLA message `iterative process seems to diverge, 'vb.correction' is aborted` as `INLA_EXPERIMENTAL_VB_WARNING`. Retain its exact text, occurrence count, source log, and classification in fit and qualification provenance.
+
+This warning is nonblocking by itself when the established Fit and fit-health criteria pass. Independent convergence, numerical, provenance, finite-value, or fit-health failures remain blocking. Do not refit or change model settings solely because this adjudicated warning appears.
 
 ## Prohibited work
 

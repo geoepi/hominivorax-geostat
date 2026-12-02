@@ -29,6 +29,7 @@ parse_args <- function(args) {
 args <- parse_args(commandArgs(trailingOnly = TRUE))
 script_path <- normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[[1L]]), mustWork = TRUE)
 repo_root <- normalizePath(file.path(dirname(script_path), ".."), mustWork = TRUE)
+source(file.path(repo_root, "R", "joint_inla_fit_health.R"), local = .GlobalEnv)
 run_root <- file.path(repo_root, "outputs", "original_refresh_w44_2026")
 run_id <- "ORIGINAL_REFRESH_W44_2026"
 validation_dir <- file.path(run_root, "validation", paste0("validation_presence_background_", run_id))
@@ -77,30 +78,11 @@ fit_commit_line <- grep("^Repository:[[:space:]]+", fit_stdout_lines, value = TR
 if (length(fit_commit_line) != 1L) stop("Could not identify a unique fit-source commit in the Slurm stdout log.")
 fit_repository_commit <- sub("^Repository:[[:space:]]+", "", fit_commit_line[[1L]])
 fit_stderr_lines <- readLines(input_paths[["fit_stderr"]], warn = FALSE)
-warning_lines <- grep("warning|reinstall|vb\\.correction", fit_stderr_lines,
-  ignore.case = TRUE, value = TRUE)
-warning_classes <- vapply(warning_lines, function(line) {
-  if (grepl("vb.correction", line, fixed = TRUE)) return("INLA_EXPERIMENTAL_VB_WARNING")
-  if (grepl("GEOS|GDAL|PROJ|terra|sf|reinstall", line, ignore.case = TRUE)) return("ATLAS_RUNTIME_WARNING")
-  "UNCLASSIFIED_FIT_WARNING"
-}, character(1L))
-warning_provenance <- if (length(warning_lines)) {
-  data.frame(
-    warning_class = warning_classes, occurrence = seq_along(warning_lines),
-    source_log = normalizePath(input_paths[["fit_stderr"]], mustWork = TRUE),
-    exact_message = trimws(warning_lines),
-    disposition = ifelse(warning_classes == "INLA_EXPERIMENTAL_VB_WARNING",
-      "Retained under the supplied policy; nonblocking by itself.",
-      ifelse(warning_classes == "ATLAS_RUNTIME_WARNING",
-        "Retained as runtime context.", "Retained for operator review.")),
-    stringsAsFactors = FALSE
-  )
-} else {
-  data.frame(warning_class = "NONE", occurrence = 0L,
-    source_log = normalizePath(input_paths[["fit_stderr"]], mustWork = TRUE),
-    exact_message = "No warning-like lines found.", disposition = "No stderr warnings detected.",
-    stringsAsFactors = FALSE)
-}
+warning_provenance <- joint_inla_fit_warning_provenance(
+  fit_stderr_lines, normalizePath(input_paths[["fit_stderr"]], mustWork = TRUE), available = TRUE
+)
+warning_lines <- warning_provenance$exact_message[warning_provenance$warning_class != "NONE"]
+warning_classes <- warning_provenance$warning_class[warning_provenance$warning_class != "NONE"]
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 if (!isTRUE(args$overwrite) && length(list.files(out_dir, all.files = TRUE, no.. = TRUE))) {
   stop("Refusing to overwrite the existing original-refresh archive directory.")
