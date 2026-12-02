@@ -61,7 +61,7 @@ stopifnot(identical(stderr_provenance$warning_class,
           grepl("nonblocking by itself", stderr_provenance$disposition[[1L]], fixed = TRUE))
 
 empty_stderr_provenance <- joint_inla_fit_warning_provenance(
-  "Fit completed without warning-like output.", source_log = "/run/logs/fit-124.err"
+  "Fit completed successfully.", source_log = "/run/logs/fit-124.err"
 )
 stopifnot(identical(empty_stderr_provenance$warning_class, "NONE"),
           identical(empty_stderr_provenance$occurrence, 0L))
