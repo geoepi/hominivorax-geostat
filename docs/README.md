@@ -45,8 +45,6 @@ This directory separates operator guidance from technical contracts.
   index reconciliation.
 - [Release procedures](developer/release-procedures.md) — final checks for
   documentation, validation, synchronization, and tagging.
-- [Repository cleanup audit](developer/repository-cleanup-audit.md) — retained,
-  diagnostic, and intentionally ignored material.
 - [Deferred development](deferred-development.md) — future scientific and
   engineering work intentionally outside the release baseline.
 - [Atlas environment](atlas-environment.md) and [synchronization](synchronization.md)
