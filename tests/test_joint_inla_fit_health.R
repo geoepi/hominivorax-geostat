@@ -46,3 +46,27 @@ failed_restart_result <- joint_inla_fit_health_initialization(
   "previous_theta", "previous_theta", modifyList(previous_theta_evidence, list(restart = FALSE))
 )
 stopifnot(identical(failed_restart_result$status, "WARNING"))
+
+vb_warning <- "***[0] thread_num[0] warning *** iterative process seems to diverge, 'vb.correction' is aborted"
+stderr_provenance <- joint_inla_fit_warning_provenance(
+  c(vb_warning, vb_warning, "WARNING: different compile-time and runtime versions for GEOS found:",
+    "WARNING: optimizer failed to converge"),
+  source_log = "/run/logs/fit-123.err"
+)
+stopifnot(identical(stderr_provenance$warning_class,
+                    c("INLA_EXPERIMENTAL_VB_WARNING", "INLA_EXPERIMENTAL_VB_WARNING",
+                      "ATLAS_RUNTIME_WARNING", "UNCLASSIFIED_FIT_WARNING")),
+          identical(stderr_provenance$occurrence, 1:4),
+          all(stderr_provenance$source_log == "/run/logs/fit-123.err"),
+          grepl("nonblocking by itself", stderr_provenance$disposition[[1L]], fixed = TRUE))
+
+empty_stderr_provenance <- joint_inla_fit_warning_provenance(
+  "Fit completed successfully.", source_log = "/run/logs/fit-124.err"
+)
+stopifnot(identical(empty_stderr_provenance$warning_class, "NONE"),
+          identical(empty_stderr_provenance$occurrence, 0L))
+
+unavailable_stderr_provenance <- joint_inla_fit_warning_provenance(
+  character(), source_log = NA_character_, available = FALSE
+)
+stopifnot(identical(unavailable_stderr_provenance$warning_class, "UNAVAILABLE"))

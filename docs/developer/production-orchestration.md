@@ -18,17 +18,37 @@ metadata/run_manifest.yml.
 
 ## Runtime contracts
 
-The orchestrator reads the authoritative observation CSV by reference, records
-its SHA-256, and derives the final modeled epiweek from the last complete week
-represented by current observations. It records the raw maximum date, resolved
-week, observations after that endpoint, modeled weeks, temporal group counts,
-supported cells, and expected prediction rows.
+The single operator config records the observation CSV, study and template
+inputs, static covariates, fixed local CDS root, and start/end epiweeks. Relative
+operator paths resolve from that config's directory, regardless of the current
+working directory. Ordinary runs use the explicitly configured end epiweek;
+`last_complete_epiweek` remains an explicit alternate. The orchestrator records
+the raw maximum observation date, endpoint, observations after that endpoint,
+modeled weeks, temporal group counts, supported cells, and expected prediction
+rows.
 
-Stage 2 and Stage 3A artifacts are authoritative for downstream dimensions.
-The production config stores rules only: it contains no week counts, group
-counts, supported-cell counts, job IDs, output paths, or numeric RPI threshold.
-The RPI config stores the calibration quantile (0.10); the computed threshold
-is written to run metadata and final reporting outputs.
+The model-stage YAMLs are tracked specifications and are not edited by the
+operator. The orchestrator generates deterministic run-specific stage configs
+under `metadata/generated_configs/`. Those configs carry the selected inputs,
+window, and output directories while preserving the model specification across
+datasets and periods. Resume checks repository, operator config, observation,
+stage-specification, and generated-config identities.
+
+The model/reference CRS is fixed to the approved Albers Equal Area definition
+with kilometre units. Observation and geographic-coordinate output CRS remain
+EPSG:4326; environmental raster CRS is read from source metadata. Mesh
+distances, search radii, and physical spatial priors continue to use the
+existing kilometre-to-coordinate-unit conversion. The run manifest records
+these CRS roles and the model-config checksums. Stage 2 and Stage 3A artifacts
+remain authoritative for downstream dimensions. The RPI config stores the
+calibration quantile (0.10); the computed threshold is written to run metadata
+and final reporting outputs.
+
+The ordinary run records
+`HGE_ROUTINE_PRODUCTION_WORKFLOW_QUALIFIED` only after Prepare, Fit, and
+Post-fit gates pass. This native run status is independent of release
+registration and active-model state. `PASS_WITH_WARNINGS` qualification keeps
+the warnings and outcome in the manifest and production summary.
 
 ## Run and resume controls
 

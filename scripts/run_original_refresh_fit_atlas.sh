@@ -58,6 +58,7 @@ Rscript --vanilla scripts/check_joint_inla_fit_health.R \
   --build="$RUN_ROOT/stage3a/joint_inla_build.rds" \
   --stage2="$RUN_ROOT/stage2/joint_model_inputs.rds" \
   --output-dir="$HEALTH_ROOT" \
-  --run-id=ORIGINAL_REFRESH_W44_2026
+  --run-id=ORIGINAL_REFRESH_W44_2026 \
+  --stderr="$PROJECT_ROOT/original-refresh-fit-${SLURM_JOB_ID}.err"
 echo "Fit SHA-256: $(sha256sum "$FIT_PATH" | awk '{print $1}')"
 echo "End UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ) status=0"

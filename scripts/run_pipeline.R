@@ -100,8 +100,19 @@ rehydrate_contract <- function(contract) {
   }
   if (!is.null(contract$config$sha256) && !identical(as.character(contract$config$sha256), production_orchestration_hash_file(config_path))) stop("Resume config SHA does not match the run manifest.", call. = FALSE)
   if (!is.null(contract$input$sha256) && !identical(as.character(contract$input$sha256), production_orchestration_hash_file(cfg$input$observations))) stop("Resume observation-source SHA does not match the run manifest.", call. = FALSE)
+  if (length(contract$stage_config_provenance)) {
+    for (name in names(contract$stage_config_provenance)) {
+      recorded <- contract$stage_config_provenance[[name]]
+      current_path <- cfg$stage_configs[[name]]
+      if (is.null(current_path) || !identical(normalizePath(current_path, mustWork = TRUE), as.character(recorded$path)) ||
+          !identical(production_orchestration_hash_file(current_path), as.character(recorded$sha256))) {
+        stop("Resume stage configuration identity does not match the run manifest: ", name, call. = FALSE)
+      }
+    }
+  }
   contract$settings <- list(cfg = cfg, stages = production_orchestration_read_stage_configs(cfg))
   generated <- contract$generated_configs
+  recorded_generated_config_provenance <- contract$generated_config_provenance
   if (is.null(generated)) generated <- list()
   if (identical(as.character(contract$operation_mode), "adopt")) {
     contract$generated_configs <- list()
@@ -111,6 +122,16 @@ rehydrate_contract <- function(contract) {
     names(generated) <- sub("\\.yml$", "", basename(unlist(generated, use.names = FALSE)))
     if ("joint_inla_fit" %in% names(generated)) names(generated)[names(generated) == "joint_inla_fit"] <- "fit"
     contract$generated_configs <- generated
+  }
+  if (length(recorded_generated_config_provenance)) {
+    for (name in names(recorded_generated_config_provenance)) {
+      recorded <- recorded_generated_config_provenance[[name]]
+      generated_path <- contract$generated_configs[[name]]
+      if (is.null(generated_path) || !identical(normalizePath(generated_path, mustWork = TRUE), as.character(recorded$path)) ||
+          !identical(production_orchestration_hash_file(generated_path), as.character(recorded$sha256))) {
+        stop("Resume generated stage configuration identity does not match the run manifest: ", name, call. = FALSE)
+      }
+    }
   }
   if (isTRUE(chime_execution$bound)) production_orchestration_write_manifest(contract)
   contract
@@ -245,7 +266,8 @@ stage_fit <- function(contract) {
       eq("repo-root", repo_root), eq("fit", file.path(contract$paths$stage3b, "joint_model_fit.rds")),
       eq("build", file.path(contract$paths$stage3a, "joint_inla_build.rds")),
       eq("stage2", file.path(contract$paths$stage2, "joint_model_inputs.rds")),
-      eq("output-dir", contract$paths$fit_health), eq("run-id", contract$run_id)
+      eq("output-dir", contract$paths$fit_health), eq("run-id", contract$run_id),
+      eq("stderr", file.path(contract$paths$logs, paste0("fit-", Sys.getenv("SLURM_JOB_ID", unset = ""), ".err")))
     ))
     contract <- record_gate(contract, production_gate_fit(contract))
     production_orchestration_write_status(contract, "fit", if (identical(contract$fit_gate_status, "PASS_WITH_WARNINGS")) "WARNING" else "PASS", start_time = start, input_artifact = file.path(contract$paths$stage3a, "joint_inla_build.rds"), output_artifact = file.path(contract$paths$stage3b, "joint_model_fit.rds"))
@@ -302,14 +324,14 @@ stage_postfit <- function(contract, fit_job_id = "not-under-scheduler") {
       "--phase3", contract$paths$raster, "--observations", contract$input$observations,
       "--output-root", contract$paths$structural, "--run-id", contract$run_id,
       "--expected-weeks", dims$modeled_weeks, "--expected-cells", dims$supported_cells,
-      "--coordinate-source", "lonlat", "--source-crs", "EPSG:4326",
+      "--coordinate-source", "lonlat", "--source-crs", contract$spatial$observation_crs,
       "--temperature-variable", "mintemp", "--temperature-threshold", temperature_threshold
     ))
     masked_args <- c(
       "--stage2", stage2, "--structural-root", contract$paths$structural, "--observations", contract$input$observations,
       "--output-root", contract$paths$masked, "--run-id", contract$run_id, "--threshold-celsius", temperature_threshold,
       "--expected-weeks", dims$modeled_weeks, "--expected-cells", dims$supported_cells,
-      "--coordinate-source", "lonlat", "--source-crs", "EPSG:4326"
+      "--coordinate-source", "lonlat", "--source-crs", contract$spatial$observation_crs
     )
     canonical_root <- contract$settings$cfg$reporting$canonical_report_root
     if (!is.null(canonical_root) && nzchar(as.character(canonical_root))) {
@@ -320,9 +342,9 @@ stage_postfit <- function(contract, fit_job_id = "not-under-scheduler") {
       "--repo-root", repo_root, "--run-id", contract$run_id, "--output-root", contract$paths$reporting,
       "--fit", fit, "--build", build, "--stage2", stage2, "--phase2", contract$paths$projection,
       "--phase3-root", contract$paths$raster, "--observation-input", contract$input$observations,
-      "--rpi-observations", contract$input$observations, "--rpi-coordinate-source", "lonlat", "--rpi-coordinate-crs", "EPSG:4326",
+      "--rpi-observations", contract$input$observations, "--rpi-coordinate-source", "lonlat", "--rpi-coordinate-crs", contract$spatial$observation_crs,
       "--structural-root", contract$paths$structural, "--masked-structural-root", contract$paths$masked,
-      "--boundary", contract$settings$stages$preprocessing$inputs$study_boundary,
+      production_orchestration_reporting_boundary_args(contract),
       "--expected-weeks", dims$modeled_weeks, "--expected-cells", dims$supported_cells,
       "--expected-start-week", dims$horizon_start, "--expected-end-week", dims$horizon_end,
       "--temperature-threshold", temperature_threshold, "--fit-job-id", fit_job_id,
@@ -378,7 +400,7 @@ if (mode %in% c("submit", "direct", "dry-run")) {
   if (dry && is.null(refresh_request) && cds_upstream_provenance_configured(contract)) {
     contract <- production_orchestration_attach_cds_provenance(contract, write_files = FALSE)
   }
-  if (!is.null(refresh_request) && identical(refresh_request$operation$mode, "resume")) {
+  if (!is.null(resume_arg)) {
     contract$resume_artifact_validation <- production_release_validate_resume_artifacts(contract, status_map(contract))
   }
   through <- production_orchestration_stage_alias(through_arg)
@@ -457,12 +479,12 @@ if (mode %in% c("submit", "direct", "dry-run")) {
     current_request_sha <- production_release_sha256(attr(refresh_request, "request_path"))
     if (!identical(current_request_sha, attr(refresh_request, "request_sha256"))) stop("Refresh request changed after planning.", call. = FALSE)
     production_release_validate_request_inputs(refresh_request)
-    if (identical(refresh_request$operation$mode, "resume")) contract$resume_artifact_validation <- production_release_validate_resume_artifacts(contract, status_map(contract))
     if (identical(refresh_request$operation$mode, "adopt")) {
       for (artifact in contract$artifact_inputs) production_release_verify_file(artifact$path, artifact$sha256, artifact$bytes, "registered adoption artifact")
       production_release_verify_file(contract$artifact_storage$registry_manifest, contract$artifact_storage$registry_manifest_sha256, label = "registered artifact manifest")
     }
   }
+  if (!is.null(resume_arg)) contract$resume_artifact_validation <- production_release_validate_resume_artifacts(contract, status_map(contract))
   for (stage in stages_to_run) {
     profile <- contract$scheduler[[stage]]
     dependency <- if (stage == "fit" && !is.null(jobs$prepare)) paste0("afterok:", jobs$prepare) else if (stage == "postfit" && !is.null(jobs$fit)) paste0("afterok:", jobs$fit) else NULL

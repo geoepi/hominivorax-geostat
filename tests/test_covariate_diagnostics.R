@@ -8,8 +8,8 @@ root <- tempfile("covariate_diagnostics_")
 dir.create(file.path(root, "mintemp"), recursive = TRUE)
 output_directory <- file.path(root, "output")
 raster <- terra::rast(
-  nrows = 5, ncols = 5, xmin = 0, xmax = 100000, ymin = 0, ymax = 100000,
-  crs = "EPSG:3857"
+  nrows = 5, ncols = 5, xmin = 0, xmax = 100, ymin = 0, ymax = 100,
+  crs = "+proj=aea +lat_0=20 +lon_0=-75 +lat_1=10 +lat_2=30 +x_0=0 +y_0=0 +datum=WGS84 +units=km +no_defs"
 )
 values <- rep(NA_real_, terra::ncell(raster))
 values[21] <- 11
@@ -22,13 +22,13 @@ target <- data.frame(
   poly_id = c(1L, 2L),
   epiyear = c(2024L, 2024L),
   epiweek = c(1L, 1L),
-  x = c(-5000, 90000),
-  y = c(10000, 90000)
+  x = c(-5, 90),
+  y = c(10, 90)
 )
 expected_time <- data.frame(epiyear = 2024L, epiweek = 1L, time_index = 1L)
 
 retained <- extract_dynamic_covariates(
-  target, list(mintemp = file.path(root, "mintemp")), "EPSG:3857", expected_time,
+  target, list(mintemp = file.path(root, "mintemp")), "+proj=aea +lat_0=20 +lon_0=-75 +lat_1=10 +lat_2=30 +x_0=0 +y_0=0 +datum=WGS84 +units=km +no_defs", expected_time,
   missing_policy = "retain", search_radius_km = 75, scope = "tier2_dynamic",
   return_details = TRUE
 )
@@ -45,7 +45,7 @@ stopifnot(
 )
 
 result <- try(extract_dynamic_covariates(
-  target, list(mintemp = file.path(root, "mintemp")), "EPSG:3857", expected_time,
+  target, list(mintemp = file.path(root, "mintemp")), "+proj=aea +lat_0=20 +lon_0=-75 +lat_1=10 +lat_2=30 +x_0=0 +y_0=0 +datum=WGS84 +units=km +no_defs", expected_time,
   missing_policy = "fail", search_radius_km = 75, scope = "tier2_dynamic",
   diagnostic_output_directory = output_directory
 ), silent = TRUE)

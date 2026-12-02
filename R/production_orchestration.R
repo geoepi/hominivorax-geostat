@@ -9,6 +9,38 @@ production_orchestration_require <- function(packages) {
   invisible(TRUE)
 }
 
+production_orchestration_model_crs <- function() {
+  "+proj=aea +lat_0=20 +lon_0=-75 +lat_1=10 +lat_2=30 +x_0=0 +y_0=0 +datum=WGS84 +units=km +no_defs"
+}
+
+production_orchestration_environment_root <- function() {
+  "/project/disease_ecology/cds-datagrab-output/data/production"
+}
+
+production_orchestration_default_stage_configs <- function(repo_root) {
+  list(
+    preprocessing = file.path(repo_root, "config", "preprocessing.example.yml"),
+    joint_model = file.path(repo_root, "config", "joint_model.example.yml"),
+    joint_inla = file.path(repo_root, "config", "joint_inla.example.yml"),
+    fit = file.path(repo_root, "config", "joint_inla_fit.example.yml")
+  )
+}
+
+production_orchestration_dynamic_covariate_paths <- function(root) {
+  as.list(stats::setNames(
+    file.path(root, c("era5_mintemp", "era5_soilmoist", "era5_lai_low", "agera5_relhum_min"), "weekly"),
+    c("minimum_temperature", "soil_moisture", "leaf_area_low", "relative_humidity")
+  ))
+}
+
+production_orchestration_assert_custom_crs <- function(value) {
+  expected <- production_orchestration_model_crs()
+  if (length(value) != 1L || is.na(value) || !identical(as.character(value), expected)) {
+    stop("spatial.model_crs must equal the approved custom Albers definition with kilometre units.", call. = FALSE)
+  }
+  invisible(expected)
+}
+
 production_orchestration_hash_file <- function(path) {
   production_orchestration_require("digest")
   if (!file.exists(path)) stop("Cannot hash missing file: ", path, call. = FALSE)
@@ -77,6 +109,7 @@ production_orchestration_resolve_horizon <- function(observations, start_epiweek
   weeks <- production_orchestration_week_sequence(start$label, candidate_label)
   excluded <- sum(valid & dates > candidate_end)
   list(
+    resolution_mode = "last_complete_epiweek",
     configured_start_epiweek = start$label,
     resolved_final_complete_epiweek = candidate_label,
     resolved_final_complete_week_end = as.character(candidate_end),
@@ -103,6 +136,7 @@ production_orchestration_resolve_requested_horizon <- function(observations, sta
   if (!any(valid & dates <= endpoint_end)) stop("Requested analysis endpoint has no valid observations at or before its week end.", call. = FALSE)
   weeks <- production_orchestration_week_sequence(start$label, endpoint$label)
   list(
+    resolution_mode = "explicit_epiweek",
     configured_start_epiweek = start$label,
     resolved_final_complete_epiweek = endpoint$label,
     resolved_final_complete_week_end = as.character(endpoint_end),
@@ -187,26 +221,102 @@ production_orchestration_read_config <- function(path, repo_root = getwd()) {
   path <- normalizePath(path, mustWork = TRUE)
   cfg <- yaml::read_yaml(path)
   if (!is.list(cfg)) stop("Production config must be a YAML mapping.", call. = FALSE)
+  cfg$input <- cfg$input %||% list()
+  cfg$temporal <- cfg$temporal %||% list()
   if (is.null(cfg$project$output_root) || !nzchar(as.character(cfg$project$output_root))) stop("Production config requires project.output_root.", call. = FALSE)
-  if (is.null(cfg$input$observations) || !nzchar(as.character(cfg$input$observations))) stop("Production config requires input.observations.", call. = FALSE)
+  if (is.null(cfg$input$observations) || !length(cfg$input$observations) || !nzchar(as.character(cfg$input$observations[[1L]]))) stop("Production config requires input.observations.", call. = FALSE)
+  cfg$environmental_data <- cfg$environmental_data %||% list()
+  cfg$spatial <- cfg$spatial %||% list()
+  cfg$workflow_config_version <- as.integer(cfg$workflow_config_version %||% 1L)
+  if (!cfg$workflow_config_version %in% c(1L, 2L)) stop("Unsupported workflow_config_version.", call. = FALSE)
+  if (identical(cfg$workflow_config_version, 2L)) {
+    required_inputs <- c("observations", "study_boundary", "template_raster")
+    missing_inputs <- required_inputs[vapply(required_inputs, function(name) {
+      is.null(cfg$input[[name]]) || !length(cfg$input[[name]]) || !nzchar(as.character(cfg$input[[name]][[1L]]))
+    }, logical(1L))]
+    if (length(missing_inputs)) stop("Production config requires input paths for: ", paste(missing_inputs, collapse = ", "), call. = FALSE)
+    if (!identical(as.character(cfg$environmental_data$root), production_orchestration_environment_root())) {
+      stop("environmental_data.root must use the fixed local CDS production root.", call. = FALSE)
+    }
+    if (!identical(cfg$environmental_data$retrieval, FALSE)) {
+      stop("environmental_data.retrieval must be false; production uses existing local products only.", call. = FALSE)
+    }
+    if (!is.list(cfg$environmental_data$static_covariates) || is.null(names(cfg$environmental_data$static_covariates))) {
+      stop("Production config requires named environmental_data.static_covariates.", call. = FALSE)
+    }
+    required_static <- c("cattle", "horses", "pigs", "sheep", "goats", "road_density", "night_illumination")
+    missing_static <- required_static[!required_static %in% names(cfg$environmental_data$static_covariates) |
+      vapply(required_static, function(name) is.null(cfg$environmental_data$static_covariates[[name]]) ||
+        !nzchar(as.character(cfg$environmental_data$static_covariates[[name]][[1L]])), logical(1L))]
+    if (length(missing_static)) stop("Production config requires static covariate paths for: ", paste(missing_static, collapse = ", "), call. = FALSE)
+    production_orchestration_assert_custom_crs(cfg$spatial$model_crs)
+    if (!identical(as.character(cfg$spatial$observation_crs), "EPSG:4326") ||
+        !identical(as.character(cfg$spatial$environmental_raster_crs), "from_source_metadata") ||
+        !identical(as.character(cfg$spatial$geographic_output_crs), "EPSG:4326")) {
+      stop("spatial must keep observations and geographic outputs at EPSG:4326 and read environmental raster CRS from source metadata.", call. = FALSE)
+    }
+    if (!identical(as.character(cfg$input$observation_mode %||% "raw"), "raw") ||
+        !identical(as.character(cfg$input$observation_crs %||% "EPSG:4326"), "EPSG:4326")) {
+      stop("The production orchestrator requires raw lon/lat observations in EPSG:4326.", call. = FALSE)
+    }
+  } else {
+    cfg$spatial$model_crs <- production_orchestration_model_crs()
+    cfg$spatial$observation_crs <- "EPSG:4326"
+    cfg$spatial$environmental_raster_crs <- "from_source_metadata"
+    cfg$spatial$geographic_output_crs <- "EPSG:4326"
+  }
   required_stage_configs <- c("preprocessing", "joint_model", "joint_inla", "fit")
-  if (is.null(cfg$stage_configs) || length(setdiff(required_stage_configs, names(cfg$stage_configs)))) stop("Production config requires stage_configs for: ", paste(required_stage_configs, collapse = ", "), call. = FALSE)
+  if (is.null(cfg$stage_configs)) cfg$stage_configs <- production_orchestration_default_stage_configs(repo_root)
+  if (length(setdiff(required_stage_configs, names(cfg$stage_configs)))) stop("Production config requires stage_configs for: ", paste(required_stage_configs, collapse = ", "), call. = FALSE)
   base_dir <- dirname(path)
   resolve_config <- function(value) {
-    candidates <- unique(c(production_orchestration_resolve_path(value, base_dir), production_orchestration_resolve_path(value, repo_root)))
-    candidates[file.exists(candidates)][1L]
+    resolved <- production_orchestration_resolve_path(value, base_dir)
+    if (length(resolved) && file.exists(resolved)) resolved else NA_character_
   }
   cfg$config_path <- path
   cfg$repo_root <- normalizePath(repo_root, mustWork = TRUE)
   cfg$input$observations <- production_orchestration_resolve_path(cfg$input$observations, base_dir)
+  if (identical(cfg$workflow_config_version, 2L)) {
+    if (is.null(cfg$input$admin_boundary)) cfg$input$admin_boundary <- cfg$input$study_boundary
+    for (name in c("study_boundary", "admin_boundary", "template_raster")) {
+      cfg$input[[name]] <- production_orchestration_resolve_path(cfg$input[[name]], base_dir)
+    }
+    cfg$environmental_data$static_covariates <- lapply(cfg$environmental_data$static_covariates, production_orchestration_resolve_path, base_dir = base_dir)
+    cfg$environmental_data$dynamic_covariates <- production_orchestration_dynamic_covariate_paths(cfg$environmental_data$root)
+    file_inputs <- c(
+      observations = cfg$input$observations,
+      study_boundary = cfg$input$study_boundary,
+      admin_boundary = cfg$input$admin_boundary,
+      template_raster = cfg$input$template_raster,
+      stats::setNames(
+        unlist(cfg$environmental_data$static_covariates, use.names = FALSE),
+        paste0("environmental_data.static_covariates.", names(cfg$environmental_data$static_covariates))
+      )
+    )
+    missing_inputs <- names(file_inputs)[!file.exists(file_inputs)]
+    if (length(missing_inputs)) {
+      stop("Configured production input files do not exist for: ", paste(missing_inputs, collapse = ", "), call. = FALSE)
+    }
+  }
   cfg$project$output_root <- production_orchestration_resolve_path(cfg$project$output_root, base_dir)
   for (name in required_stage_configs) {
     resolved <- resolve_config(cfg$stage_configs[[name]])
     if (is.na(resolved) || !length(resolved)) stop("Stage config does not exist for ", name, ": ", cfg$stage_configs[[name]], call. = FALSE)
     cfg$stage_configs[[name]] <- normalizePath(resolved, mustWork = TRUE)
   }
-  if (is.null(cfg$temporal$start_epiweek)) stop("Production config requires temporal.start_epiweek.", call. = FALSE)
-  if (is.null(cfg$temporal$end_rule)) cfg$temporal$end_rule <- "last_complete_epiweek"
+  if (is.null(cfg$temporal$start_epiweek) || !nzchar(as.character(cfg$temporal$start_epiweek))) stop("Production config requires temporal.start_epiweek.", call. = FALSE)
+  explicit_end <- cfg$temporal$end_epiweek
+  dynamic_end <- cfg$temporal$end_rule
+  if (identical(cfg$workflow_config_version, 2L)) {
+    has_explicit_end <- !is.null(explicit_end) && length(explicit_end) && nzchar(as.character(explicit_end[[1L]]))
+    has_dynamic_end <- !is.null(dynamic_end) && length(dynamic_end) && nzchar(as.character(dynamic_end[[1L]]))
+    if (identical(has_explicit_end, has_dynamic_end)) stop("Set exactly one of temporal.end_epiweek or temporal.end_rule: last_complete_epiweek.", call. = FALSE)
+    if (has_dynamic_end && !identical(as.character(dynamic_end[[1L]]), "last_complete_epiweek")) stop("temporal.end_rule only accepts last_complete_epiweek.", call. = FALSE)
+    production_orchestration_parse_week(cfg$temporal$start_epiweek)
+    if (has_explicit_end) production_orchestration_parse_week(explicit_end)
+  } else if (is.null(cfg$temporal$end_rule) && is.null(explicit_end)) {
+    cfg$temporal$end_rule <- "last_complete_epiweek"
+  }
   policy <- cfg$projection$unseen_admin_policy %||% "fail"
   policy <- tolower(trimws(as.character(policy[[1L]])))
   if (!policy %in% c("fail", "zero_mean")) {
@@ -244,7 +354,32 @@ production_orchestration_administrative_support_summary <- function(audit, polic
 
 production_orchestration_read_stage_configs <- function(cfg) {
   production_orchestration_require("yaml")
-  lapply(cfg$stage_configs, function(path) yaml::read_yaml(path))
+  stages <- lapply(cfg$stage_configs, function(path) yaml::read_yaml(path))
+  if (identical(cfg$workflow_config_version, 2L)) {
+    operator_input <- cfg$input
+    preprocessing <- stages$preprocessing
+    preprocessing$inputs <- preprocessing$inputs %||% list()
+    preprocessing$inputs$observations <- cfg$input$observations
+    preprocessing$inputs$observation_mode <- operator_input$observation_mode %||% "raw"
+    preprocessing$inputs$observation_crs <- cfg$spatial$observation_crs
+    preprocessing$inputs$study_boundary <- operator_input$study_boundary
+    preprocessing$inputs$admin_boundary <- operator_input$admin_boundary
+    preprocessing$inputs$admin_column <- operator_input$admin_column %||% NULL
+    preprocessing$inputs$template_raster <- operator_input$template_raster
+    preprocessing$study$projected_crs <- cfg$spatial$model_crs
+    preprocessing$dynamic_covariates <- cfg$environmental_data$dynamic_covariates
+    preprocessing$static_covariates <- cfg$environmental_data$static_covariates
+    stages$preprocessing <- preprocessing
+  }
+  stages
+}
+
+production_orchestration_reporting_boundary_args <- function(contract) {
+  boundary <- contract$settings$stages$preprocessing$inputs$study_boundary
+  if (is.null(boundary) || !length(boundary) || !nzchar(as.character(boundary[[1L]]))) {
+    stop("Post-fit reporting requires the effective preprocessing study boundary.", call. = FALSE)
+  }
+  c("--boundary", as.character(boundary[[1L]]))
 }
 
 production_orchestration_dimension_contract <- function(stage2_path, build_path = NULL) {
@@ -365,9 +500,13 @@ production_orchestration_contract <- function(config_path, repo_root, run_id = N
   git_commit <- production_orchestration_git_commit(repo_root)
   run_id <- run_id %||% production_orchestration_run_id(git_commit)
   if (!grepl("^[A-Za-z0-9_.-]+$", run_id)) stop("run_id contains unsupported characters.", call. = FALSE)
-  horizon <- if (!is.null(config_overrides$end_epiweek)) {
-    production_orchestration_resolve_requested_horizon(observations, cfg$temporal$start_epiweek, config_overrides$end_epiweek)
+  requested_end <- config_overrides$end_epiweek %||% cfg$temporal$end_epiweek
+  horizon <- if (!is.null(requested_end) && length(requested_end) && nzchar(as.character(requested_end[[1L]]))) {
+    production_orchestration_resolve_requested_horizon(observations, cfg$temporal$start_epiweek, requested_end)
   } else production_orchestration_resolve_horizon(observations, cfg$temporal$start_epiweek, cfg$temporal$end_rule)
+  stage_config_provenance <- lapply(cfg$stage_configs, function(stage_path) {
+    list(path = normalizePath(stage_path, mustWork = TRUE), sha256 = production_orchestration_hash_file(stage_path))
+  })
   root <- run_root %||% file.path(cfg$project$output_root, run_id)
   root <- normalizePath(root, mustWork = FALSE)
   list(
@@ -377,7 +516,26 @@ production_orchestration_contract <- function(config_path, repo_root, run_id = N
     repository = list(root = normalizePath(repo_root, mustWork = TRUE), branch = production_orchestration_git_branch(repo_root), git_commit = git_commit),
     runtime = production_orchestration_runtime_identity(),
     config = list(path = normalizePath(config_path, mustWork = TRUE), sha256 = production_orchestration_hash_file(config_path)),
-    input = list(observations = normalizePath(cfg$input$observations, mustWork = TRUE), sha256 = production_orchestration_hash_file(cfg$input$observations), rows = nrow(observations), columns = names(observations), coordinate_fields = c("lon", "lat"), crs = "EPSG:4326"),
+    stage_config_provenance = stage_config_provenance,
+    model_specification = list(
+      identifier = "joint_spatiotemporal_geostatistical_model",
+      data_window_independent = TRUE,
+      source_configs = stage_config_provenance[c("joint_model", "joint_inla", "fit")]
+    ),
+    environmental_data = list(
+      root = cfg$environmental_data$root %||% NA_character_,
+      retrieval = if (identical(cfg$workflow_config_version, 2L)) "disabled" else "not_configured",
+      dynamic_covariates = cfg$environmental_data$dynamic_covariates %||% stages$preprocessing$dynamic_covariates %||% list(),
+      static_covariates = cfg$environmental_data$static_covariates %||% stages$preprocessing$static_covariates %||% list()
+    ),
+    spatial = list(
+      observation_crs = cfg$spatial$observation_crs,
+      model_reference_crs = cfg$spatial$model_crs,
+      model_linear_unit_to_m = 1000,
+      environmental_raster_crs = cfg$spatial$environmental_raster_crs,
+      geographic_output_crs = cfg$spatial$geographic_output_crs
+    ),
+    input = list(observations = normalizePath(cfg$input$observations, mustWork = TRUE), sha256 = production_orchestration_hash_file(cfg$input$observations), rows = nrow(observations), columns = names(observations), coordinate_fields = c("lon", "lat"), crs = cfg$spatial$observation_crs),
     submission_timestamp_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), horizon = horizon, dynamic_dimensions = NULL,
     dynamic_rpi_threshold = NA_real_, final_reporting_path = NA_character_, final_summary_path = NA_character_, overall_status = "SUBMITTED",
     prepare_gate_status = "NOT_RUN", fit_gate_status = "NOT_RUN", postfit_gate_status = "NOT_RUN",
@@ -403,7 +561,7 @@ production_orchestration_artifact_path <- function(contract, role) {
 production_orchestration_write_yaml <- function(object, path) {
   production_orchestration_require("yaml")
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  yaml::write_yaml(object, path)
+  yaml::write_yaml(object, path, precision = 17L)
   normalizePath(path, mustWork = TRUE)
 }
 
@@ -415,9 +573,10 @@ production_orchestration_write_stage_configs <- function(contract) {
   preprocessing <- stages$preprocessing
   preprocessing$project$output_directory <- paths$stage1
   preprocessing$inputs$observations <- contract$input$observations
+  preprocessing$study$projected_crs <- contract$spatial$model_reference_crs
   preprocessing$temporal$start_week <- contract$horizon$configured_start_epiweek
   preprocessing$temporal$end_week <- contract$horizon$resolved_final_complete_epiweek
-  preprocessing$temporal$end_rule <- "orchestrator_resolved_last_complete_epiweek"
+  preprocessing$temporal$end_rule <- NULL
   joint_model <- stages$joint_model
   joint_model$project$output_directory <- paths$stage2
   joint_model$inputs$model_inputs <- file.path(paths$stage1, "model_inputs.rds")
@@ -444,6 +603,9 @@ production_orchestration_write_stage_configs <- function(contract) {
     joint_inla = production_orchestration_write_yaml(joint_inla, file.path(configs, "joint_inla.yml")),
     fit = production_orchestration_write_yaml(fit, file.path(configs, "joint_inla_fit.yml"))
   )
+  contract$generated_config_provenance <- lapply(contract$generated_configs, function(path) {
+    list(path = path, sha256 = production_orchestration_hash_file(path))
+  })
   contract
 }
 
@@ -473,6 +635,9 @@ production_orchestration_write_final_summary <- function(contract, path = file.p
     dynamic_rpi_threshold = contract$dynamic_rpi_threshold %||% NA_real_,
     run_manifest = file.path(contract$paths$metadata, "run_manifest.yml"),
     upstream_provenance = contract$upstream_provenance %||% list(),
+    spatial = contract$spatial %||% list(),
+    model_specification = contract$model_specification %||% list(),
+    qualification = contract$qualification %||% list(status = "NOT_QUALIFIED"),
     final_reporting_path = contract$final_reporting_path %||% NA_character_,
     overall_status = contract$overall_status %||% "PASS",
     prepare_gate_status = contract$prepare_gate_status %||% "NOT_RUN",
@@ -509,6 +674,20 @@ production_orchestration_set_stage_terminal_state <- function(contract, stage, s
     contract$execution_state <- if (identical(contract$operation_mode, "adopt")) {
       if (success) "ADOPTED_POSTFIT_COMPLETE" else "ADOPTED_POSTFIT_FAILED"
     } else if (success) "PIPELINE_COMPLETE" else "PIPELINE_POSTFIT_FAILED"
+    if (!identical(contract$operation_mode, "adopt")) {
+      gate_statuses <- unlist(contract[c("prepare_gate_status", "fit_gate_status", "postfit_gate_status")], use.names = FALSE)
+      gates_passed <- length(gate_statuses) == 3L && all(!is.na(gate_statuses) & gate_statuses %in% c("PASS", "PASS_WITH_WARNINGS"))
+      contract$qualification <- if (success && gates_passed) {
+        list(
+          status = "HGE_ROUTINE_PRODUCTION_WORKFLOW_QUALIFIED",
+          outcome = if (any(gate_statuses == "PASS_WITH_WARNINGS")) "PASS_WITH_WARNINGS" else "PASS",
+          qualified_at_utc = format(end_time, "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+          required_gates = list(prepare = contract$prepare_gate_status, fit = contract$fit_gate_status, postfit = contract$postfit_gate_status),
+          evidence = file.path(contract$paths$metadata, "production_summary.yml"),
+          model_reference_crs = contract$spatial$model_reference_crs %||% NA_character_
+        )
+      } else list(status = "NOT_QUALIFIED", outcome = status, reason = "All three required production gates must pass before a run is qualified.")
+    }
   }
   if (identical(status, "FAIL")) {
     reason <- if (is.null(error)) "Stage terminated with FAIL." else conditionMessage(error)

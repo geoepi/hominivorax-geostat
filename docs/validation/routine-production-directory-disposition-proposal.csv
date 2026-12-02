@@ -1,0 +1,13 @@
+record_type,canonical_directory,identifier,known_state,proposed_disposition,action,rationale
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261017_230310_33098504,"W39; PASS_WITH_WARNINGS",retain_immutable,none,"Historical W39 run; preserve provenance and do not reuse as a new production fit."
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261130_193911_ed7cf3fb,"W44; qualified with limitations",retain_immutable,none,"Preserve the qualified W44 run and source lineage; no CRS relabeling or activation."
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261128_182641_ad3ac26e,"W44 attempt; SUBMITTED",retain_immutable,none,"Historical execution evidence."
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261128_192153_a0465759,"W44 attempt; SUBMITTED",retain_immutable,none,"Historical execution evidence."
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261128_235257_7e02c475,"W44 attempt; SUBMITTED",retain_immutable,none,"Historical execution evidence."
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261129_202736_0fe1ec53,"W44 attempt; SUBMITTED",retain_immutable,none,"Historical execution evidence."
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261130_000212_0d583f3d,"W44 attempt; FAIL",retain_immutable,none,"Historical execution evidence."
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261130_150127_c167c0c1,"W44 attempt; FAIL",retain_immutable,none,"Historical execution evidence."
+production_run,/project/disease_ecology/nws-geostat-output/production_runs,20261130_174151_9aacbf36,"W44 attempt; FAIL",retain_immutable,none,"Historical execution evidence."
+model_registry,/project/disease_ecology/nws-geostat-output/production_runs/model_registry,ORIGINAL_W44_2026_PRODUCTION,"W44 qualified artifact registry",retain_immutable,none,"Keep registered artifacts and checksums as historical evidence; do not change their spatial identity."
+postfit_acceptance,/project/disease_ecology/nws-geostat-output/postfit_acceptance,postfit_acceptance_20261130T205551Z_20261130_193911_ed7cf3fb_fit21355414,"ACCEPTED; PASS_WITH_WARNINGS; QUALIFIED_NOT_ACTIVE",retain_immutable,none,"Preserve the accepted continuation and its inactive release status."
+postfit_acceptance,/project/disease_ecology/nws-geostat-output/postfit_acceptance,postfit_acceptance_20260930_20260929_215846_92f79165_fit20791392,"Older W29 acceptance",retain_immutable,none,"Keep separate from W39/W44 lineage; no migration or cleanup."

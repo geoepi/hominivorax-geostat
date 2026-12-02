@@ -87,15 +87,22 @@ cds_upstream_provenance_json_read <- function(path) {
 cds_upstream_provenance_configured <- function(contract) {
   cfg <- contract$settings$cfg %||% list()
   preprocessing <- contract$settings$stages$preprocessing %||% list()
-  dynamic <- preprocessing$dynamic_covariates %||% list()
+  operator_dynamic <- cfg$environmental_data$dynamic_covariates %||% list()
+  stage_dynamic <- preprocessing$dynamic_covariates %||% list()
+  dynamic <- if (length(operator_dynamic)) operator_dynamic else stage_dynamic
   paths <- unname(as.character(unlist(dynamic, use.names = FALSE)))
   supplied <- !is.null(cfg$upstream$cds_datagrab) || !is.null(preprocessing$upstream$cds_datagrab)
-  supplied || any(grepl("cds-datagrab-output", paths, fixed = TRUE))
+  native_v2 <- identical(suppressWarnings(as.integer(cfg$workflow_config_version)), 2L) &&
+    identical(as.character(cfg$environmental_data$root), production_orchestration_environment_root())
+  supplied || native_v2 || any(grepl("cds-datagrab-output", paths, fixed = TRUE))
 }
 
 cds_upstream_provenance_dynamic_specs <- function(contract) {
+  cfg <- contract$settings$cfg %||% list()
   preprocessing <- contract$settings$stages$preprocessing %||% list()
-  dynamic <- preprocessing$dynamic_covariates %||% list()
+  operator_dynamic <- cfg$environmental_data$dynamic_covariates %||% list()
+  stage_dynamic <- preprocessing$dynamic_covariates %||% list()
+  dynamic <- if (length(operator_dynamic)) operator_dynamic else stage_dynamic
   if ((!is.list(dynamic) && !is.character(dynamic)) || is.null(names(dynamic))) stop("CDS provenance requires named preprocessing dynamic_covariates.", call. = FALSE)
   required <- names(cds_upstream_provenance_required_products)
   aliases <- c(mintemp = "minimum_temperature", soilmoist = "soil_moisture", leafarea = "leaf_area_low", rhum = "relative_humidity")

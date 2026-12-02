@@ -3,6 +3,7 @@ suppressPackageStartupMessages(library(testthat))
 repo_candidates <- unique(c(getwd(), normalizePath(file.path(getwd(), ".."), mustWork = FALSE)))
 repo_root <- repo_candidates[file.exists(file.path(repo_candidates, "R", "production_orchestration.R"))][[1L]]
 source(file.path(repo_root, "R", "production_orchestration.R"), local = .GlobalEnv)
+source(file.path(repo_root, "R", "cds_upstream_provenance.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "postfit_reporting.R"), local = .GlobalEnv)
 source(file.path(repo_root, "R", "production_validation_gates.R"), local = .GlobalEnv)
 
@@ -78,12 +79,214 @@ make_production_contract_fixture <- function(repo_root) {
   list(root = root, config_path = config_path)
 }
 
+make_consolidated_production_fixture <- function(repo_root, end_epiweek = "2024-W03", observations_name = "observations.csv") {
+  root <- tempfile(pattern = "consolidated-production-config-")
+  data_root <- file.path(root, "data")
+  dir.create(data_root, recursive = TRUE)
+  observations_path <- file.path(data_root, observations_name)
+  utils::write.csv(data.frame(
+    date = as.character(as.Date(c("2024-01-01", "2024-01-14"))),
+    lon = c(-90, -91), lat = c(30, 31)
+  ), observations_path, row.names = FALSE)
+  for (name in c("study_boundary.gpkg", "template.tif", "cattle.tif", "horses.tif", "pigs.tif", "sheep.tif", "goats.tif", "roads.tif", "night.tif")) {
+    file.create(file.path(data_root, name))
+  }
+  static_paths <- c(
+    cattle = "data/cattle.tif", horses = "data/horses.tif", pigs = "data/pigs.tif",
+    sheep = "data/sheep.tif", goats = "data/goats.tif", road_density = "data/roads.tif",
+    night_illumination = "data/night.tif"
+  )
+  config <- list(
+    workflow_config_version = 2L,
+    project = list(output_root = "runs"),
+    input = list(
+      observations = file.path("data", observations_name), observation_mode = "raw",
+      study_boundary = "data/study_boundary.gpkg",
+      template_raster = "data/template.tif"
+    ),
+    temporal = list(start_epiweek = "2024-W01", end_epiweek = end_epiweek),
+    environmental_data = list(
+      root = production_orchestration_environment_root(), retrieval = FALSE,
+      static_covariates = as.list(static_paths)
+    ),
+    spatial = list(
+      observation_crs = "EPSG:4326", model_crs = production_orchestration_model_crs(),
+      environmental_raster_crs = "from_source_metadata", geographic_output_crs = "EPSG:4326"
+    ),
+    projection = list(unseen_admin_policy = "fail"),
+    scheduler = list(account = "test", partition = "test",
+      prepare = list(cpus = 1, mem = "2G", time = "00:10:00"),
+      fit = list(cpus = 1, mem = "2G", time = "00:10:00"),
+      postfit = list(cpus = 1, mem = "2G", time = "00:10:00"))
+  )
+  config_path <- file.path(root, "production.yml")
+  yaml::write_yaml(config, config_path)
+  list(root = root, config_path = config_path, document = config, repo_root = repo_root)
+}
+
+test_that("v2 operator configuration drives CDS provenance coverage checks", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  contract <- production_orchestration_contract(fixture$config_path, repo_root, run_id = "cds-contract")
+  expect_true(cds_upstream_provenance_configured(contract))
+  expect_identical(cds_upstream_provenance_dynamic_specs(contract), c(
+    mintemp = file.path(production_orchestration_environment_root(), "era5_mintemp", "weekly"),
+    soilmoist = file.path(production_orchestration_environment_root(), "era5_soilmoist", "weekly"),
+    leafarea = file.path(production_orchestration_environment_root(), "era5_lai_low", "weekly"),
+    rhum = file.path(production_orchestration_environment_root(), "agera5_relhum_min", "weekly")
+  ))
+})
+
+test_that("v2 effective boundary is used by post-fit reporting arguments", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  contract <- production_orchestration_contract(fixture$config_path, repo_root, run_id = "effective-boundary")
+  boundary <- normalizePath(file.path(fixture$root, "data", "study_boundary.gpkg"))
+  expect_identical(contract$settings$stages$preprocessing$inputs$study_boundary, boundary)
+  expect_identical(production_orchestration_reporting_boundary_args(contract), c("--boundary", boundary))
+})
+
+test_that("generated stage YAML preserves full-precision model initialization values", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  contract <- production_orchestration_contract(fixture$config_path, repo_root, run_id = "full-precision-yaml")
+  expected_theta <- contract$settings$stages$joint_inla$fit_reference$control_mode$theta
+  contract <- production_orchestration_write_stage_configs(contract)
+  generated <- yaml::read_yaml(contract$generated_configs$joint_inla)
+  expect_identical(generated$fit_reference$control_mode$theta, expected_theta)
+})
+
+test_that("explicit stage config paths do not fall back to the repository root", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  fixture$document$stage_configs <- list(
+    preprocessing = "config/preprocessing.example.yml",
+    joint_model = "config/joint_model.example.yml",
+    joint_inla = "config/joint_inla.example.yml",
+    fit = "config/joint_inla_fit.example.yml"
+  )
+  yaml::write_yaml(fixture$document, fixture$config_path)
+  expect_error(
+    production_orchestration_read_config(fixture$config_path, repo_root),
+    "Stage config does not exist"
+  )
+})
+
+test_that("v2 config rejects missing selected file inputs before execution", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  unlink(file.path(fixture$root, "data", "roads.tif"))
+  expect_error(
+    production_orchestration_read_config(fixture$config_path, repo_root),
+    "static_covariates.road_density"
+  )
+})
+
 test_that("horizon resolves the last complete epiweek from current observations", {
   observations <- data.frame(date = as.character(as.Date(c("2024-01-01", "2024-01-14", "2024-01-22"))))
   horizon <- production_orchestration_resolve_horizon(observations, "2024-W01")
   expect_identical(horizon$resolved_final_complete_epiweek, "2024-W03")
   expect_identical(horizon$modeled_weeks, 3L)
   expect_identical(horizon$observations_excluded_after_final_complete_week, 1L)
+})
+
+test_that("consolidated production config resolves operator paths and explicit weeks from its own directory", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  other_wd <- tempfile(pattern = "unrelated-working-directory-")
+  dir.create(other_wd)
+  previous_wd <- getwd()
+  setwd(other_wd)
+  on.exit(setwd(previous_wd), add = TRUE)
+
+  cfg <- production_orchestration_read_config(fixture$config_path, repo_root)
+  expect_identical(cfg$input$observations, normalizePath(file.path(fixture$root, "data", "observations.csv")))
+  expect_identical(cfg$input$study_boundary, normalizePath(file.path(fixture$root, "data", "study_boundary.gpkg")))
+  expect_identical(cfg$input$admin_boundary, cfg$input$study_boundary)
+  expect_identical(cfg$stage_configs$joint_model, normalizePath(file.path(repo_root, "config", "joint_model.example.yml")))
+  expect_identical(cfg$environmental_data$dynamic_covariates[["minimum_temperature"]],
+    file.path(production_orchestration_environment_root(), "era5_mintemp", "weekly"))
+
+  contract <- production_orchestration_contract(fixture$config_path, repo_root, run_id = "explicit-window")
+  expect_identical(contract$horizon$resolution_mode, "explicit_epiweek")
+  expect_identical(contract$horizon$resolved_final_complete_epiweek, "2024-W03")
+  expect_identical(contract$spatial$model_reference_crs, production_orchestration_model_crs())
+  expect_identical(contract$spatial$observation_crs, "EPSG:4326")
+  expect_identical(contract$spatial$environmental_raster_crs, "from_source_metadata")
+  expect_identical(contract$spatial$geographic_output_crs, "EPSG:4326")
+  expect_identical(contract$environmental_data$retrieval, "disabled")
+
+  contract <- production_orchestration_write_stage_configs(contract)
+  preprocessing <- yaml::read_yaml(contract$generated_configs$preprocessing)
+  expect_identical(preprocessing$temporal$start_week, "2024-W01")
+  expect_identical(preprocessing$temporal$end_week, "2024-W03")
+  expect_null(preprocessing$temporal$end_rule)
+  expect_identical(preprocessing$study$projected_crs, production_orchestration_model_crs())
+  expect_identical(preprocessing$dynamic_covariates[["minimum_temperature"]],
+    file.path(production_orchestration_environment_root(), "era5_mintemp", "weekly"))
+})
+
+test_that("the model specification identity does not vary with observation file or analysis window", {
+  first <- make_consolidated_production_fixture(repo_root, "2024-W02", "first.csv")
+  second <- make_consolidated_production_fixture(repo_root, "2024-W03", "second.csv")
+  utils::write.csv(data.frame(
+    date = as.character(as.Date(c("2024-01-01", "2024-01-21"))),
+    lon = c(-90, -91), lat = c(30, 31)
+  ), file.path(second$root, "data", "second.csv"), row.names = FALSE)
+  first_contract <- production_orchestration_contract(first$config_path, repo_root, run_id = "first-window")
+  second_contract <- production_orchestration_contract(second$config_path, repo_root, run_id = "second-window")
+  expect_identical(first_contract$model_specification, second_contract$model_specification)
+  expect_false(identical(first_contract$input$sha256, second_contract$input$sha256))
+  expect_false(identical(first_contract$horizon$resolved_final_complete_epiweek, second_contract$horizon$resolved_final_complete_epiweek))
+})
+
+test_that("consolidated production config rejects alternate CRS, CDS retrieval, and conflicting windows", {
+  fixture <- make_consolidated_production_fixture(repo_root)
+  invalid <- fixture$document
+  invalid$spatial$model_crs <- "EPSG:5070"
+  yaml::write_yaml(invalid, fixture$config_path)
+  expect_error(production_orchestration_read_config(fixture$config_path, repo_root), "approved custom Albers")
+
+  invalid <- fixture$document
+  invalid$environmental_data$retrieval <- TRUE
+  yaml::write_yaml(invalid, fixture$config_path)
+  expect_error(production_orchestration_read_config(fixture$config_path, repo_root), "retrieval must be false")
+
+  invalid <- fixture$document
+  invalid$temporal$end_rule <- "last_complete_epiweek"
+  yaml::write_yaml(invalid, fixture$config_path)
+  expect_error(production_orchestration_read_config(fixture$config_path, repo_root), "Set exactly one")
+
+  invalid <- fixture$document
+  invalid$environmental_data$root <- "/tmp/other-environmental-data"
+  yaml::write_yaml(invalid, fixture$config_path)
+  expect_error(production_orchestration_read_config(fixture$config_path, repo_root), "fixed local CDS production root")
+})
+
+test_that("ordinary full runs qualify only after all three native gates pass", {
+  root <- tempfile(pattern = "native-qualified-run-")
+  dir.create(root)
+  contract <- list(
+    operation_mode = "full", overall_status = "PASS_WITH_WARNINGS",
+    prepare_gate_status = "PASS", fit_gate_status = "PASS_WITH_WARNINGS", postfit_gate_status = "NOT_RUN",
+    job_ids = list(prepare = "1", fit = "2", postfit = "3"), paths = list(metadata = root),
+    repository = list(git_commit = "test-commit"), run_id = "ordinary-qualified-run",
+    chime_execution_id = NA_character_, administrative_support_policy = "fail",
+    dynamic_dimensions = list(modeled_weeks = 3L, supported_cells = 2L, prediction_rows = 6L),
+    dynamic_rpi_threshold = 0, final_reporting_path = file.path(root, "reporting"), warning_count = 1L,
+    spatial = list(model_reference_crs = production_orchestration_model_crs()),
+    model_specification = list(identifier = "joint_spatiotemporal_geostatistical_model")
+  )
+  contract <- production_orchestration_set_stage_terminal_state(contract, "postfit", "PASS")
+  expect_identical(contract$qualification$status, "HGE_ROUTINE_PRODUCTION_WORKFLOW_QUALIFIED")
+  expect_identical(contract$qualification$outcome, "PASS_WITH_WARNINGS")
+  expect_null(contract$refresh_request)
+  expect_null(contract$artifact_storage)
+  summary_path <- production_orchestration_write_final_summary(contract)
+  manifest_path <- file.path(root, "run_manifest.yml")
+  production_orchestration_write_manifest(contract, manifest_path)
+  summary <- yaml::read_yaml(summary_path)
+  manifest <- yaml::read_yaml(manifest_path)
+  expect_identical(summary$qualification$status, "HGE_ROUTINE_PRODUCTION_WORKFLOW_QUALIFIED")
+  expect_identical(manifest$qualification$required_gates$fit, "PASS_WITH_WARNINGS")
+
+  contract$fit_gate_status <- "NOT_RUN"
+  contract <- production_orchestration_set_stage_terminal_state(contract, "postfit", "PASS")
+  expect_identical(contract$qualification$status, "NOT_QUALIFIED")
 })
 
 test_that("dynamic dimension contract accepts historical 8-group and full-horizon 11-group structures", {

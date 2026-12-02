@@ -1,28 +1,45 @@
-# Single-command production orchestration contract.
-# Copy to config/production.yml and replace private input/config paths.
+# Copy this file to config/production.yml and fill in the operator-selected
+# observation, study, static-covariate, and analysis-window values.
+workflow_config_version: 2
 
 project:
   output_root: /project/disease_ecology/nws-geostat-output/production_runs
 
 input:
-  observations: /project/disease_ecology/NWScrewworm/data/processed_data/case_detections/combined_clean_obs_2027-07-31.csv
+  observations: null # Operator-selected CSV with date, lon, and lat columns.
+  observation_mode: raw
+  study_boundary: null
+  admin_boundary: null # Optional; defaults to study_boundary.
+  admin_column: null
+  template_raster: null
 
 temporal:
-  start_epiweek: "2024-W01"
-  end_rule: last_complete_epiweek
+  start_epiweek: null # Required YYYY-Www.
+  end_epiweek: null # Required YYYY-Www for an ordinary run.
+  end_rule: null # Optional alternate: last_complete_epiweek. Set only one endpoint field.
+
+environmental_data:
+  root: /project/disease_ecology/cds-datagrab-output/data/production
+  retrieval: false # Production uses only locally available, validated products.
+  static_covariates:
+    cattle: null
+    horses: null
+    pigs: null
+    sheep: null
+    goats: null
+    road_density: null
+    night_illumination: null
+
+spatial:
+  observation_crs: EPSG:4326
+  model_crs: '+proj=aea +lat_0=20 +lon_0=-75 +lat_1=10 +lat_2=30 +x_0=0 +y_0=0 +datum=WGS84 +units=km +no_defs'
+  environmental_raster_crs: from_source_metadata
+  geographic_output_crs: EPSG:4326
 
 projection:
-  # fail is the safe default; CHIME-controlled production may explicitly use
-  # zero_mean after the guarded readiness contract validates this setting.
+  # CHIME-controlled production may explicitly use zero_mean after the guarded
+  # readiness contract validates the production configuration.
   unseen_admin_policy: fail
-
-# Stage-specific files contain model rules. The orchestrator overrides only
-# run-specific inputs and output directories.
-stage_configs:
-  preprocessing: preprocessing.example.yml
-  joint_model: joint_model.example.yml
-  joint_inla: joint_inla.example.yml
-  fit: joint_inla_fit.example.yml
 
 reporting:
   temperature_mask:
@@ -51,4 +68,3 @@ scheduler:
     cpus: 4
     mem: 64G
     time: "12:00:00"
-
