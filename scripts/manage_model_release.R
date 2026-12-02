@@ -52,7 +52,7 @@ if (action == "cleanup-report") {
   utils::write.csv(result, output, row.names = FALSE, na = "")
   cat("Read-only cleanup eligibility report written; no files were removed\n")
   cat("report_path: ", normalizePath(output, mustWork = TRUE), "\n", sep = "")
-  cat("eligible_candidates: ", sum(result$retention_eligible), "\n", sep = "")
+  cat("eligible_candidates: ", sum(result$cleanup_eligible), "\n", sep = "")
   quit(save = "no", status = 0L)
 }
 

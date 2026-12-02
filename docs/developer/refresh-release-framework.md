@@ -167,12 +167,18 @@ accepted package and writes a separate immutable schema v2 manifest with
 `QUALIFIED_NOT_ACTIVE` status; activation remains a distinct compare-and-swap
 operation.
 
-`cleanup-report` consumes an inventory of owner, size, source references,
-consumers, retention dates/cycles, job references, replacement identity, and
-preservation/duplicate flags. It reports review eligibility and estimated
-recoverable storage only. Eligibility uses the later of the 90-day minimum and
-two subsequent qualified refreshes, and the report requires explicit owner
-and governance approval. No cleanup or automatic deletion is implemented.
+`cleanup-report` consumes the artifact path and classification plus four
+explicit disposition checks: current references are clear, no unique
+successful result is designated for retention, the artifact is not needed to
+reproduce a retained qualified result, and no applicable external retention
+requirement prevents disposal. Size and supporting evidence are optional.
+Only failed, incomplete, or experimental executions and explicitly temporary
+development artifacts can be routine-cleanup candidates. Successful qualified
+results, scientific outputs, source code, regression tests, and retained
+evidence are protected. False, missing, or unrecognized checks leave a
+candidate unresolved. The report includes a review date and estimated
+recoverable bytes; the date does not affect eligibility. It performs no
+cleanup or automatic deletion.
 
 ## Artifact-only adoption registration
 
