@@ -129,22 +129,33 @@ pass validation:
 The command writes `model-release-accepted.yml` beside the run manifest. It
 does not activate the release or change the active pointer.
 
-Cleanup review is metadata-only. The input CSV must include `path`,
-`classification`, `bytes`, `owner`, `known_source_references`,
-`downstream_consumers`, `retention_start_date`,
-`subsequent_qualified_refreshes`, `active_job_references`,
-`replacement_path`, `replacement_sha256`, `replacement_verified`,
-`scientific_preservation_required`, and `duplicate_finding` columns:
+Cleanup review is metadata-only. The inventory must include `path`,
+`classification`, `current_references_clear`,
+`retained_scientific_results_clear`,
+`retained_qualified_provenance_clear`, and
+`external_requirements_clear`. The `bytes` and `evidence` columns are
+optional. Routine-cleanup classifications are
+`FAILED_EXECUTION`, `INCOMPLETE_EXECUTION`, `EXPERIMENTAL_EXECUTION`,
+`TEMPORARY_WORKTREE`, `TEMPORARY_CONFIGURATION`,
+`SUPERSEDED_WORKING_CONFIGURATION`, `TEMPORARY_ANALYSIS`,
+`DEBUGGING_ARTIFACT`, and `GENERATED_TEST_ARTIFACT`.
 
 ```bash
 ./scripts/manage_model_release_atlas.sh \
   --action cleanup-report \
   --candidate-inventory /path/to/reviewed-candidates.csv \
   --report-output /path/to/cleanup-eligibility.csv \
-  --as-of 2026-11-27
+  --as-of 2026-12-02
 ```
 
-Eligibility requires both 90 days and two subsequent qualified refreshes, plus
-resolved references, a verified replacement, and no scientific preservation
-or duplicate-finding blocker. The report records estimated recoverable bytes
-and required owner/governance approval. There is no deletion action.
+The four checks must each be explicitly true for a routine-cleanup candidate to
+be eligible: no current execution, active job, or operational consumer
+references the artifact; it contains no unique successful result designated
+for retention; it is not needed to reproduce a retained qualified result; and
+no applicable external retention requirement prevents disposal. False,
+missing, or unrecognized checks leave the candidate unresolved. Successful
+qualified results, scientific outputs, source code, regression tests, and
+retained evidence are protected. Historical job identifiers and closed
+incidents do not block disposition by themselves. `--as-of` sets the report
+review date only. The report shows eligibility and estimated recoverable
+bytes, and never deletes files.
