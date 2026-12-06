@@ -491,3 +491,18 @@ testthat::test_that("selected week maps use the same zero-based scale for each v
   }
   testthat::expect_identical(plot$object$values, object$values)
 })
+
+testthat::test_that("mask titles preserve the configured threshold precision", {
+  testthat::expect_equal(postfit_reporting_temperature_mask_label(16), "16.0 \u00b0C masked")
+  testthat::expect_equal(postfit_reporting_temperature_mask_label(14.55), "14.55 \u00b0C masked")
+})
+
+testthat::test_that("temporal axes label years and quarters, including partial starting years", {
+  full <- postfit_reporting_temporal_axis(as.Date(c("2022-01-03", "2026-11-09")))
+  testthat::expect_equal(full$labels[1:5], c("2022", "Apr", "Jul", "Oct", "2023"))
+  testthat::expect_equal(tail(full$labels, 4L), c("2026", "Apr", "Jul", "Oct"))
+
+  partial <- postfit_reporting_temporal_axis(as.Date(c("2024-06-24", "2025-09-08")))
+  testthat::expect_equal(partial$breaks[1], as.Date("2024-06-24"))
+  testthat::expect_equal(partial$labels, c("Jun\n2024", "Oct", "2025", "Apr", "Jul"))
+})

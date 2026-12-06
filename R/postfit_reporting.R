@@ -841,6 +841,20 @@ postfit_reporting_compose_two <- function(first, second) {
   )
 }
 
+postfit_reporting_temporal_axis <- function(dates) {
+  first <- min(dates)
+  first_january <- as.Date(format(first, "%Y-01-01"))
+  breaks <- seq(first_january, max(dates), by = "3 months")
+  partial_first_year <- first > first_january + 7L
+  if (partial_first_year) {
+    # Leave room for the first label when the run starts just before a quarter boundary.
+    breaks <- c(first, breaks[breaks >= first + 14L])
+  }
+  labels <- ifelse(format(breaks, "%m") == "01", format(breaks, "%Y"), format(breaks, "%b"))
+  if (partial_first_year) labels[[1L]] <- format(first, "%b\n%Y")
+  list(breaks = breaks, labels = labels)
+}
+
 postfit_reporting_plot_temporal <- function(temporal_object) {
   postfit_reporting_require("ggplot2")
   data <- temporal_object
@@ -853,10 +867,7 @@ postfit_reporting_plot_temporal <- function(temporal_object) {
   }
   use_dates <- length(dates) > 0L && !anyNA(dates)
   data$calendar_date <- dates
-  if (use_dates) {
-    first_january <- as.Date(format(min(dates), "%Y-01-01"))
-    breaks <- seq(first_january, max(dates), by = "3 months")
-  }
+  if (use_dates) axis <- postfit_reporting_temporal_axis(dates)
 
   make_plot <- function(tier, title, y_label) {
     x <- data[data$tier == tier, , drop = FALSE]
@@ -869,8 +880,7 @@ postfit_reporting_plot_temporal <- function(temporal_object) {
       theme_hominivorax_report()
     if (use_dates) {
       plot <- plot + ggplot2::scale_x_date(
-        breaks = breaks,
-        labels = function(x) ifelse(format(x, "%m") == "01", format(x, "%Y"), format(x, "%b"))
+        breaks = axis$breaks, labels = axis$labels
       ) + ggplot2::theme(axis.text.x = ggplot2::element_text(size = 8))
     }
     plot
@@ -999,6 +1009,12 @@ postfit_reporting_plot_selected_maps <- function(map_object) {
   structure(list(plots = plots, nrow = length(plots), ncol = 2L, composition = "grid", object = map_object), class = "postfit_reporting_map_grid")
 }
 
+postfit_reporting_temperature_mask_label <- function(threshold_c) {
+  if (is.null(threshold_c)) return("Temperature-masked")
+  threshold <- format(threshold_c, digits = 15L, nsmall = 1L, trim = TRUE, scientific = FALSE)
+  paste(threshold, "\u00b0C masked")
+}
+
 postfit_reporting_write_structural_masked_figure <- function(structural_paths, masked_paths, weeks, png_path, pdf_path,
                                                             temperature_threshold_c = NULL) {
   postfit_reporting_require("terra")
@@ -1012,8 +1028,7 @@ postfit_reporting_write_structural_masked_figure <- function(structural_paths, m
   zero_only <- limits[[2L]] == 0
   colours <- if (zero_only) postfit_reporting_map_colours[[1L]] else
     grDevices::colorRampPalette(postfit_reporting_map_colours, space = "Lab")(128L)
-  masked_label <- if (is.null(temperature_threshold_c)) "Temperature-masked" else
-    sprintf("%.1f \u00b0C masked", temperature_threshold_c)
+  masked_label <- postfit_reporting_temperature_mask_label(temperature_threshold_c)
   draw_panel <- function(raster, title) {
     if (zero_only) {
       terra::plot(raster, col = colours, type = "classes", axes = FALSE, main = title)
