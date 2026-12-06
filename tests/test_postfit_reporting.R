@@ -452,3 +452,71 @@ testthat::test_that("reporting product manifest requires all 18 checksum-backed 
   incomplete <- make_manifest("missing_eta", "tier2_eta_structural")
   testthat::expect_error(postfit_reporting_write_manifest(incomplete$paths, "missing_eta"), "tier2_eta_structural")
 })
+
+testthat::test_that("the first upward cattle crossing uses the plotted density support", {
+  points <- data.frame(cattle_mid = c(7, 1, 5, 3, 9), posterior_mean = c(-1, -3, 1, -1, 1))
+  testthat::expect_equal(postfit_reporting_cattle_zero_crossing(points), 4)
+
+  points$posterior_mean <- c(0, -3, 0, -1, 1)
+  testthat::expect_equal(postfit_reporting_cattle_zero_crossing(points), 5)
+
+  points$posterior_mean <- c(NA, -3, NA, -1, 1)
+  testthat::expect_true(is.na(postfit_reporting_cattle_zero_crossing(points)))
+  points$posterior_mean <- rep(1, nrow(points))
+  testthat::expect_true(is.na(postfit_reporting_cattle_zero_crossing(points)))
+})
+
+testthat::test_that("selected week maps use the same zero-based scale for each variable", {
+  testthat::skip_if_not_installed("ggplot2")
+  weeks <- c("2026-W45", "2026-W46")
+  object <- list(
+    values = data.frame(
+      week = rep(weeks, each = 2L), layer = rep(c("tier1_probability", "tier2_intensity"), 2L),
+      x = 1, y = 1, value = c(0.2, 2, 0.7, 5)
+    ),
+    selected_weeks = data.frame(week = weeks),
+    scale_limits = list(tier1_probability = c(0.2, 0.7), tier2_intensity = c(2, 5)),
+    boundary = NULL
+  )
+  plot <- postfit_reporting_plot_selected_maps(object)
+  for (pair in plot$plots) {
+    tier1 <- pair$tier1$scales$get_scales("fill")
+    tier2 <- pair$tier2$scales$get_scales("fill")
+    testthat::expect_equal(tier1$get_limits(), c(0, 1))
+    testthat::expect_equal(tier2$get_limits(), c(0, 5))
+    for (scale in list(tier1, tier2)) {
+      colours <- grDevices::col2rgb(scale$palette(c(0, 1)))
+      testthat::expect_true(all(colours[, 1L] > colours[, 2L]))
+    }
+  }
+  testthat::expect_identical(plot$object$values, object$values)
+})
+
+testthat::test_that("mask titles preserve the configured threshold precision", {
+  testthat::expect_equal(postfit_reporting_temperature_mask_label(16), "16.0 \u00b0C masked")
+  testthat::expect_equal(postfit_reporting_temperature_mask_label(14.55), "14.55 \u00b0C masked")
+})
+
+testthat::test_that("temporal axes label years and quarters, including partial starting years", {
+  full <- postfit_reporting_temporal_axis(as.Date(c("2022-01-03", "2026-11-09")))
+  testthat::expect_equal(full$labels[1:5], c("2022", "Apr", "Jul", "Oct", "2023"))
+  testthat::expect_equal(tail(full$labels, 4L), c("2026", "Apr", "Jul", "Oct"))
+
+  partial <- postfit_reporting_temporal_axis(as.Date(c("2024-06-24", "2025-09-08")))
+  testthat::expect_equal(partial$breaks[1], as.Date("2024-06-24"))
+  testthat::expect_equal(partial$labels, c("Jun\n2024", "Oct", "2025", "Apr", "Jul"))
+
+  late_december <- postfit_reporting_temporal_axis(as.Date(c("2024-12-30", "2025-04-14")))
+  testthat::expect_equal(late_december$breaks, as.Date(c("2024-12-30", "2025-01-01", "2025-04-01")))
+  testthat::expect_equal(late_december$labels, c("\n2024", "2025", "Apr"))
+})
+
+testthat::test_that("the continuous structural palette includes the maximum after terra rounds cells", {
+  maximum <- 5.1234567890126
+  plot_range <- postfit_reporting_structural_plot_range(maximum)
+  testthat::expect_equal(plot_range, c(0, round(maximum, 12L)), tolerance = 0)
+  breaks <- seq(plot_range[[1L]], plot_range[[2L]], length.out = 129L)
+  index <- cut(round(maximum, 12L), breaks, include.lowest = TRUE, right = FALSE, labels = FALSE)
+  testthat::expect_equal(index, 128L)
+  testthat::expect_identical(postfit_reporting_structural_plot_range(3.125), c(0, 3.125))
+})

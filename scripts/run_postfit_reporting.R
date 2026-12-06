@@ -225,7 +225,8 @@ structural_figure_paths <- postfit_reporting_write_structural_masked_figure(
   structural_selected$structural_potential_abundance_temp_masked_path,
   structural_selected$week,
   file.path(paths$figures, "selected_structural_vs_masked_potential.png"),
-  file.path(paths$figures, "selected_structural_vs_masked_potential.pdf")
+  file.path(paths$figures, "selected_structural_vs_masked_potential.pdf"),
+  temperature_threshold_c = temperature_threshold
 )
 generated_figures$selected_structural_vs_masked_potential <- as.list(structural_figure_paths)
 
