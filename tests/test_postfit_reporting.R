@@ -452,3 +452,42 @@ testthat::test_that("reporting product manifest requires all 18 checksum-backed 
   incomplete <- make_manifest("missing_eta", "tier2_eta_structural")
   testthat::expect_error(postfit_reporting_write_manifest(incomplete$paths, "missing_eta"), "tier2_eta_structural")
 })
+
+testthat::test_that("the first upward cattle crossing uses the plotted density support", {
+  points <- data.frame(cattle_mid = c(7, 1, 5, 3, 9), posterior_mean = c(-1, -3, 1, -1, 1))
+  testthat::expect_equal(postfit_reporting_cattle_zero_crossing(points), 4)
+
+  points$posterior_mean <- c(0, -3, 0, -1, 1)
+  testthat::expect_equal(postfit_reporting_cattle_zero_crossing(points), 5)
+
+  points$posterior_mean <- c(NA, -3, NA, -1, 1)
+  testthat::expect_true(is.na(postfit_reporting_cattle_zero_crossing(points)))
+  points$posterior_mean <- rep(1, nrow(points))
+  testthat::expect_true(is.na(postfit_reporting_cattle_zero_crossing(points)))
+})
+
+testthat::test_that("selected week maps use the same zero-based scale for each variable", {
+  testthat::skip_if_not_installed("ggplot2")
+  weeks <- c("2026-W45", "2026-W46")
+  object <- list(
+    values = data.frame(
+      week = rep(weeks, each = 2L), layer = rep(c("tier1_probability", "tier2_intensity"), 2L),
+      x = 1, y = 1, value = c(0.2, 2, 0.7, 5)
+    ),
+    selected_weeks = data.frame(week = weeks),
+    scale_limits = list(tier1_probability = c(0.2, 0.7), tier2_intensity = c(2, 5)),
+    boundary = NULL
+  )
+  plot <- postfit_reporting_plot_selected_maps(object)
+  for (pair in plot$plots) {
+    tier1 <- pair$tier1$scales$get_scales("fill")
+    tier2 <- pair$tier2$scales$get_scales("fill")
+    testthat::expect_equal(tier1$get_limits(), c(0, 1))
+    testthat::expect_equal(tier2$get_limits(), c(0, 5))
+    for (scale in list(tier1, tier2)) {
+      colours <- grDevices::col2rgb(scale$palette(c(0, 1)))
+      testthat::expect_true(all(colours[, 1L] > colours[, 2L]))
+    }
+  }
+  testthat::expect_identical(plot$object$values, object$values)
+})

@@ -791,11 +791,28 @@ postfit_reporting_plot_species <- function(species_object) {
     theme_hominivorax_report()
 }
 
+postfit_reporting_cattle_zero_crossing <- function(data) {
+  data <- data[order(data$cattle_mid), , drop = FALSE]
+  means <- data$posterior_mean
+  nonzero <- which(!is.finite(means) | means != 0)
+  left <- head(nonzero, -1L)
+  right <- tail(nonzero, -1L)
+  crossing <- which(is.finite(means[left]) & is.finite(means[right]) &
+                      means[left] < 0 & means[right] > 0 &
+                      is.finite(data$cattle_mid[left]) & is.finite(data$cattle_mid[right]))[1L]
+  if (is.na(crossing)) return(NA_real_)
+  lower <- left[[crossing]]
+  upper <- right[[crossing]]
+  if (upper > lower + 1L) return(data$cattle_mid[[lower + 1L]])
+  data$cattle_mid[[lower]] + (-means[[lower]]) *
+    (data$cattle_mid[[upper]] - data$cattle_mid[[lower]]) / (means[[upper]] - means[[lower]])
+}
+
 postfit_reporting_plot_cattle <- function(cattle_object, cattle_units = NULL) {
   postfit_reporting_require("ggplot2")
   data <- cattle_object
   x_label <- if (is.null(cattle_units)) "Cattle density (Stage 2 units)" else paste0("Cattle density (", cattle_units, ")")
-  ggplot2::ggplot(data, ggplot2::aes(x = cattle_mid, y = posterior_mean)) +
+  plot <- ggplot2::ggplot(data, ggplot2::aes(x = cattle_mid, y = posterior_mean)) +
     ggplot2::geom_hline(yintercept = 0, colour = "grey50", linewidth = 0.35) +
     ggplot2::geom_ribbon(ggplot2::aes(ymin = q025, ymax = q975), alpha = 0.22, fill = "#2C7FB8", na.rm = TRUE) +
     ggplot2::geom_line(colour = "#225EA8", linewidth = 0.7, na.rm = TRUE) +
@@ -803,6 +820,16 @@ postfit_reporting_plot_cattle <- function(cattle_object, cattle_units = NULL) {
     ggplot2::scale_size_continuous(name = "Active support", guide = ggplot2::guide_legend(order = 2)) +
     ggplot2::labs(x = x_label, y = "Partial contribution to Tier 2 log-intensity", title = "Cattle nonlinear effect", subtitle = "RW2 posterior contribution weighted by cattle_mid_log1p") +
     theme_hominivorax_report()
+  crossing <- postfit_reporting_cattle_zero_crossing(data)
+  if (!is.finite(crossing)) return(plot)
+  units <- cattle_units %||% unique(stats::na.omit(data$units))
+  units <- if (length(units) == 1L && !is.na(units) && nzchar(units)) units else "Stage 2 units"
+  label <- paste("Zero crossing:", format(signif(crossing, 4L), trim = TRUE), units)
+  label_justification <- if (crossing <= mean(range(data$cattle_mid, finite = TRUE))) -0.08 else 1.08
+  plot +
+    ggplot2::geom_vline(xintercept = crossing, colour = "#B2182B", linetype = "dashed", linewidth = 0.35) +
+    ggplot2::annotate("text", x = crossing, y = Inf, label = label, hjust = label_justification,
+                      vjust = 1.5, size = 3, colour = "#B2182B")
 }
 
 postfit_reporting_compose_two <- function(first, second) {
@@ -817,15 +844,36 @@ postfit_reporting_compose_two <- function(first, second) {
 postfit_reporting_plot_temporal <- function(temporal_object) {
   postfit_reporting_require("ggplot2")
   data <- temporal_object
+  dates <- postfit_reporting_as_date(data$calendar_date)
+  if (!length(dates)) dates <- rep(as.Date(NA), nrow(data))
+  missing <- is.na(dates)
+  if (any(missing) && all(c("epiyear", "epiweek") %in% names(data))) {
+    jan4 <- as.Date(sprintf("%04d-01-04", data$epiyear[missing]), format = "%Y-%m-%d")
+    dates[missing] <- jan4 - (as.integer(format(jan4, "%u")) - 1L) + 7L * (data$epiweek[missing] - 1L)
+  }
+  use_dates <- length(dates) > 0L && !anyNA(dates)
+  data$calendar_date <- dates
+  if (use_dates) {
+    first_january <- as.Date(format(min(dates), "%Y-01-01"))
+    breaks <- seq(first_january, max(dates), by = "3 months")
+  }
+
   make_plot <- function(tier, title, y_label) {
     x <- data[data$tier == tier, , drop = FALSE]
-    x_axis <- if (all(is.na(x$calendar_date))) ggplot2::aes(x = timestep) else ggplot2::aes(x = calendar_date)
-    ggplot2::ggplot(x, x_axis) +
+    x_axis <- if (use_dates) ggplot2::aes(x = calendar_date) else ggplot2::aes(x = timestep)
+    plot <- ggplot2::ggplot(x, x_axis) +
       ggplot2::geom_hline(yintercept = 0, colour = "grey50", linewidth = 0.35) +
       ggplot2::geom_ribbon(ggplot2::aes(ymin = q025, ymax = q975), alpha = 0.22, fill = "#2C7FB8") +
       ggplot2::geom_line(ggplot2::aes(y = posterior_mean), colour = "#225EA8", linewidth = 0.6) +
       ggplot2::labs(title = title, x = NULL, y = y_label) +
       theme_hominivorax_report()
+    if (use_dates) {
+      plot <- plot + ggplot2::scale_x_date(
+        breaks = breaks,
+        labels = function(x) ifelse(format(x, "%m") == "01", format(x, "%Y"), format(x, "%b"))
+      ) + ggplot2::theme(axis.text.x = ggplot2::element_text(size = 8))
+    }
+    plot
   }
   postfit_reporting_compose_two(
     make_plot("tier1", "Tier 1 weekly temporal effect", "Latent logit-scale deviation"),
@@ -926,10 +974,13 @@ postfit_reporting_selected_map_values <- function(selected_manifest, raster_root
        raster_value_semantics = "Values are direct Phase 3 cell assignments; no resampling or display rescaling was applied.")
 }
 
+postfit_reporting_map_colours <- c("#EFF6FC", "#9ECAE1", "#4292C6", "#084594")
+
 postfit_reporting_plot_selected_maps <- function(map_object) {
   postfit_reporting_require("ggplot2")
   values <- map_object$values
-  limits <- map_object$scale_limits
+  tier2_max <- max(values$value[values$layer == "tier2_intensity" & is.finite(values$value)], 0)
+  tier2_colours <- if (tier2_max == 0) rep(postfit_reporting_map_colours[[1L]], 2L) else postfit_reporting_map_colours
   plots <- lapply(seq_len(nrow(map_object$selected_weeks)), function(i) {
     week <- map_object$selected_weeks$week[[i]]
     data <- values[values$week == week, , drop = FALSE]
@@ -938,30 +989,45 @@ postfit_reporting_plot_selected_maps <- function(map_object) {
       plot + ggplot2::geom_sf(data = map_object$boundary, inherit.aes = FALSE, fill = NA, colour = "grey25", linewidth = 0.2) + ggplot2::coord_sf(expand = FALSE)
     }
     p1 <- add_context(ggplot2::ggplot(data[data$layer == "tier1_probability", , drop = FALSE], ggplot2::aes(x = x, y = y, fill = value)) + ggplot2::geom_raster()) +
-      ggplot2::scale_fill_viridis_c(limits = limits$tier1_probability, name = "Probability", na.value = "transparent") +
+      ggplot2::scale_fill_gradientn(colours = postfit_reporting_map_colours, limits = c(0, 1), name = "Probability", na.value = "transparent") +
       ggplot2::labs(title = paste0(week, " - Tier 1"), x = NULL, y = NULL) + theme_hominivorax_report() + ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank())
     p2 <- add_context(ggplot2::ggplot(data[data$layer == "tier2_intensity", , drop = FALSE], ggplot2::aes(x = x, y = y, fill = value)) + ggplot2::geom_raster()) +
-      ggplot2::scale_fill_viridis_c(limits = limits$tier2_intensity, name = "Intensity", na.value = "transparent") +
+      ggplot2::scale_fill_gradientn(colours = tier2_colours, limits = c(0, tier2_max), name = "Intensity", na.value = "transparent") +
       ggplot2::labs(title = paste0(week, " - Tier 2"), x = NULL, y = NULL) + theme_hominivorax_report() + ggplot2::theme(axis.text = ggplot2::element_blank(), axis.ticks = ggplot2::element_blank())
     list(tier1 = p1, tier2 = p2)
   })
   structure(list(plots = plots, nrow = length(plots), ncol = 2L, composition = "grid", object = map_object), class = "postfit_reporting_map_grid")
 }
 
-postfit_reporting_write_structural_masked_figure <- function(structural_paths, masked_paths, weeks, png_path, pdf_path) {
+postfit_reporting_write_structural_masked_figure <- function(structural_paths, masked_paths, weeks, png_path, pdf_path,
+                                                            temperature_threshold_c = NULL) {
   postfit_reporting_require("terra")
   if (length(structural_paths) != length(masked_paths) || length(structural_paths) != length(weeks) || !length(weeks)) stop("Structural/masked figure inputs must have equal non-zero lengths.")
+  structural <- lapply(structural_paths, terra::rast)
+  masked <- lapply(masked_paths, terra::rast)
+  if (!all(mapply(postfit_reporting_geometry_equal, structural, masked))) stop("Structural and masked selected rasters do not share geometry.")
+  extrema <- lapply(c(structural, masked), function(raster) range(terra::values(raster, mat = FALSE), finite = TRUE))
+  limits <- c(0, max(vapply(extrema, function(extent) extent[[2L]], numeric(1L))))
+  if (!is.finite(limits[[2L]]) || limits[[2L]] < 0) stop("Structural/masked panels require finite, nonnegative potential abundance.")
+  zero_only <- limits[[2L]] == 0
+  colours <- if (zero_only) postfit_reporting_map_colours[[1L]] else
+    grDevices::colorRampPalette(postfit_reporting_map_colours, space = "Lab")(128L)
+  masked_label <- if (is.null(temperature_threshold_c)) "Temperature-masked" else
+    sprintf("%.1f \u00b0C masked", temperature_threshold_c)
+  draw_panel <- function(raster, title) {
+    if (zero_only) {
+      terra::plot(raster, col = colours, type = "classes", axes = FALSE, main = title)
+    } else {
+      terra::plot(raster, col = colours, range = limits, type = "continuous", axes = FALSE, main = title)
+    }
+  }
   draw <- function(device, path, raster_device = FALSE) {
     if (isTRUE(raster_device)) device(path, width = 12, height = 3 * length(weeks), units = "in", res = 160) else device(path, width = 12, height = 3 * length(weeks))
     on.exit(grDevices::dev.off(), add = TRUE)
     graphics::par(mfrow = c(length(weeks), 2L), mar = c(2, 2, 3, 4))
     for (i in seq_along(weeks)) {
-      structural <- terra::rast(structural_paths[[i]])
-      masked <- terra::rast(masked_paths[[i]])
-      if (!postfit_reporting_geometry_equal(structural, masked)) stop("Structural and masked selected rasters do not share geometry.")
-      limits <- range(c(terra::values(structural, mat = FALSE), terra::values(masked, mat = FALSE)), na.rm = TRUE)
-      terra::plot(structural, zlim = limits, axes = FALSE, main = paste("Structural", weeks[[i]]))
-      terra::plot(masked, zlim = limits, axes = FALSE, main = paste("14.5 C masked", weeks[[i]]))
+      draw_panel(structural[[i]], paste("Structural", weeks[[i]]))
+      draw_panel(masked[[i]], paste(masked_label, weeks[[i]]))
     }
     invisible(path)
   }
@@ -1460,10 +1526,12 @@ postfit_reporting_metadata_table <- function(object) {
   }, character(1L)), stringsAsFactors = FALSE)
 }
 
-postfit_reporting_save_plot <- function(plot, object_name, paths, width = 8, height = 5, dpi = 160) {
+postfit_reporting_save_plot <- function(plot, object_name, paths, width = 8, height = 5, dpi = 160, save_object = TRUE) {
   postfit_reporting_require("ggplot2")
-  rds <- file.path(paths$objects, paste0("plot_", object_name, ".rds")); pdf <- file.path(paths$figures, paste0(object_name, ".pdf")); png <- file.path(paths$figures, paste0(object_name, ".png"))
-  saveRDS(plot, rds)
+  rds <- if (save_object) file.path(paths$objects, paste0("plot_", object_name, ".rds")) else NULL
+  pdf <- file.path(paths$figures, paste0(object_name, ".pdf"))
+  png <- file.path(paths$figures, paste0(object_name, ".png"))
+  if (save_object) saveRDS(plot, rds)
   if (inherits(plot, c("postfit_reporting_map_grid", "postfit_reporting_panel_grid"))) {
     draw <- function(device_path, device_fun) {
       if (identical(device_fun, grDevices::pdf)) device_fun(device_path, width = width, height = height) else device_fun(device_path, width = width, height = height, units = "in", res = 160)
