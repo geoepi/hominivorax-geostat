@@ -505,4 +505,18 @@ testthat::test_that("temporal axes label years and quarters, including partial s
   partial <- postfit_reporting_temporal_axis(as.Date(c("2024-06-24", "2025-09-08")))
   testthat::expect_equal(partial$breaks[1], as.Date("2024-06-24"))
   testthat::expect_equal(partial$labels, c("Jun\n2024", "Oct", "2025", "Apr", "Jul"))
+
+  late_december <- postfit_reporting_temporal_axis(as.Date(c("2024-12-30", "2025-04-14")))
+  testthat::expect_equal(late_december$breaks, as.Date(c("2024-12-30", "2025-01-01", "2025-04-01")))
+  testthat::expect_equal(late_december$labels, c("\n2024", "2025", "Apr"))
+})
+
+testthat::test_that("the continuous structural palette includes the maximum after terra rounds cells", {
+  maximum <- 5.1234567890126
+  plot_range <- postfit_reporting_structural_plot_range(maximum)
+  testthat::expect_equal(plot_range, c(0, round(maximum, 12L)), tolerance = 0)
+  breaks <- seq(plot_range[[1L]], plot_range[[2L]], length.out = 129L)
+  index <- cut(round(maximum, 12L), breaks, include.lowest = TRUE, right = FALSE, labels = FALSE)
+  testthat::expect_equal(index, 128L)
+  testthat::expect_identical(postfit_reporting_structural_plot_range(3.125), c(0, 3.125))
 })

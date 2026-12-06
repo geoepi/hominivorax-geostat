@@ -846,12 +846,15 @@ postfit_reporting_temporal_axis <- function(dates) {
   first_january <- as.Date(format(first, "%Y-01-01"))
   breaks <- seq(first_january, max(dates), by = "3 months")
   partial_first_year <- first > first_january + 7L
+  close_january <- FALSE
   if (partial_first_year) {
-    # Leave room for the first label when the run starts just before a quarter boundary.
-    breaks <- c(first, breaks[breaks >= first + 14L])
+    january <- format(breaks, "%m") == "01"
+    close_january <- any(january & breaks > first & breaks < first + 14L)
+    # Keep annual ticks and leave room around the first label for quarterly ticks.
+    breaks <- c(first, breaks[breaks > first & (january | breaks >= first + 14L)])
   }
   labels <- ifelse(format(breaks, "%m") == "01", format(breaks, "%Y"), format(breaks, "%b"))
-  if (partial_first_year) labels[[1L]] <- format(first, "%b\n%Y")
+  if (partial_first_year) labels[[1L]] <- format(first, if (close_january) "\n%Y" else "%b\n%Y")
   list(breaks = breaks, labels = labels)
 }
 
@@ -1015,6 +1018,11 @@ postfit_reporting_temperature_mask_label <- function(threshold_c) {
   paste(threshold, "\u00b0C masked")
 }
 
+postfit_reporting_structural_plot_range <- function(maximum) {
+  # terra rounds cells to 12 decimals before assigning continuous fill colors.
+  c(0, max(maximum, round(maximum, 12L)))
+}
+
 postfit_reporting_write_structural_masked_figure <- function(structural_paths, masked_paths, weeks, png_path, pdf_path,
                                                             temperature_threshold_c = NULL) {
   postfit_reporting_require("terra")
@@ -1026,6 +1034,7 @@ postfit_reporting_write_structural_masked_figure <- function(structural_paths, m
   limits <- c(0, max(vapply(extrema, function(extent) extent[[2L]], numeric(1L))))
   if (!is.finite(limits[[2L]]) || limits[[2L]] < 0) stop("Structural/masked panels require finite, nonnegative potential abundance.")
   zero_only <- limits[[2L]] == 0
+  plot_range <- postfit_reporting_structural_plot_range(limits[[2L]])
   colours <- if (zero_only) postfit_reporting_map_colours[[1L]] else
     grDevices::colorRampPalette(postfit_reporting_map_colours, space = "Lab")(128L)
   masked_label <- postfit_reporting_temperature_mask_label(temperature_threshold_c)
@@ -1033,7 +1042,7 @@ postfit_reporting_write_structural_masked_figure <- function(structural_paths, m
     if (zero_only) {
       terra::plot(raster, col = colours, type = "classes", axes = FALSE, main = title)
     } else {
-      terra::plot(raster, col = colours, range = limits, type = "continuous", axes = FALSE, main = title)
+      terra::plot(raster, col = colours, range = plot_range, type = "continuous", axes = FALSE, main = title)
     }
   }
   draw <- function(device, path, raster_device = FALSE) {
