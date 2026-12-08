@@ -15,7 +15,8 @@ reported observations with environmental, land-use, livestock, spatial, and
 temporal information.
   
 This repo also provides supporting information for the manuscript:    
-**Disentangling Observation and Ecological Processes to Infer Invasion Dynamics in New World Screwworm** 
+John Humphreys, et al. **Disentangling Observation and Ecological Processes to Infer Invasion Dynamics in New World Screwworm** (2026) Journal of Economic Entomology (in press).  
+  
 Please see the [flowchart](https://github.com/geoepi/hominivorax-geostat/blob/main/docs/methods-flowchart.md), [website](https://geoepi.github.io/hominivorax-geostat/), and [archived code](https://osf.io/uvqmw/overview) for manuscript supporting information.    
 
 
