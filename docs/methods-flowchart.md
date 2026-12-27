@@ -1,7 +1,8 @@
 # Analytical Workflow and Joint Spatiotemporal Modeling Framework
-Disentangling Observation and Ecological Processes to Infer Invasion Dynamics in New World Screwworm (in review)  
 
+[Disentangling Observation and Ecological Processes to Infer Invasion Dynamics in New World Screwworm](https://doi.org/10.1093/jee/toag381) · *Journal of Economic Entomology* · In press
 
+[Study website](https://geoepi.github.io/hominivorax-geostat/) · [Updated RPI map](https://geoepi.github.io/hominivorax-geostat/#rpi) · [Study files](https://doi.org/10.17605/OSF.IO/UVQMW)
 
 ```mermaid
 flowchart TD

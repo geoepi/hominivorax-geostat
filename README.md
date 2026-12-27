@@ -11,7 +11,7 @@
 
 ## Read the maps
 
-Start with **week 30 of 2024** in Figure 6B. The model identified favorable conditions across much of the United States while the estimated invasion remained concentrated in Central America. The two maps answer different questions.
+Start with [**week 30 of 2024**](https://geoepi.github.io/hominivorax-geostat/?week=2024-W30#maps) in Figure 6B. The model identified favorable conditions across much of the United States while the estimated invasion remained concentrated in Central America. The two maps answer different questions.
 
 | Weekly surface | What it shows | Archived GeoTIFFs |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Start with **week 30 of 2024** in Figure 6B. The model identified favorable cond
 
 Both maps use modeled detections per 625 km² for the week. High potential alone cannot establish presence. A missing report cannot establish absence. The spread map describes historical intensity and does not measure movement speed.
 
-Figure 5 summarizes the same comparison across latitude and time. Figure 7 maps the longest uninterrupted period above the paper’s intensity threshold. A Reproductive Persistence Index of 4 corresponds to 12 consecutive weeks under the paper’s 21-day generation assumption.
+Figure 5 summarizes the same comparison across latitude and time. Figure 7 maps the longest uninterrupted period above the paper’s intensity threshold. The [updated RPI map](https://geoepi.github.io/hominivorax-geostat/#rpi) is a later version of that figure. A [Reproductive Persistence Index](https://geoepi.github.io/hominivorax-geostat/guide.html#persistence) of 4 corresponds to 12 consecutive weeks under the paper’s 21-day generation assumption.
 
 ## Explore the methods
 

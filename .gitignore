@@ -104,6 +104,8 @@ outputs/preprocessing_demo/
 
 # quarto
 /.quarto/
+/_site/
+/website/__pycache__/
 
 # renv
 /renv/library/

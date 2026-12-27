@@ -1,6 +1,8 @@
 # Documentation index
 
-This directory separates operator guidance from technical contracts.
+The [study website](https://geoepi.github.io/hominivorax-geostat/) presents the weekly maps and a simplified R walkthrough. The [reader’s guide](https://geoepi.github.io/hominivorax-geostat/guide.html) links the study files and explains the [updated RPI map](https://geoepi.github.io/hominivorax-geostat/guide.html#persistence).
+
+The guides below describe the maintained workflow. The [paper archive](https://doi.org/10.17605/OSF.IO/UVQMW) preserves the study materials.
 
 ## For scientists and operators
 

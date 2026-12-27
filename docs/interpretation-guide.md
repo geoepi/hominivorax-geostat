@@ -7,3 +7,5 @@ Tier 2 surfaces describe modeled positive-count intensity with terrestrial area 
 An SPDE spatial random field is a smooth latent spatial effect. Its range describes approximate correlation distance and its standard deviation describes latent variation on the model scale. Weekly RW1 effects describe adjacent-week departures; the copied field is the Tier 1 spatial component transferred into Tier 2 through an estimated coefficient. Random-effect precision is inverse variance and is not a standard deviation.
 
 Potential abundance is standardized intensity multiplied by nominal raster-cell area. RPI summarizes persistence above a calibrated threshold and converts continuous suitable duration to generations; report it with its threshold and temporal support.
+
+[View the updated RPI map and worked example](https://geoepi.github.io/hominivorax-geostat/guide.html#persistence). The site shows an updated version of the map in Figure 7. For the figure as published, use the [article DOI](https://doi.org/10.1093/jee/toag381).

@@ -1,77 +1,74 @@
 ---
-title: " "
-description: " "
+title: "New World screwworm invasion dynamics"
+description: "Compare weekly potential abundance and reconstructed spread, then explore reproductive persistence and the study materials."
 format:
-  html: 
-    df-print: kable
-    code-fold: show
-    code-summary: "Hide code"
-    code-overflow: wrap
-    toc-title: Page Contents
-    toc: true
-    toc-depth: 2
-    toc-location: right
-    number-sections: false
-    html-math-method: katex
-    smooth-scroll: true
-editor: source
-editor_options: 
-  chunk_output_type: console
+  html:
+    theme: none
+    toc: false
+    title-block-style: none
 ---
+
 ```{=html}
-<style type="text/css">
-
-body, td {
-   font-size: 11pt;
-}
-code.r{
-  font-size: 9pt;
-}
-pre {
-  font-size: 11pt
-}
-</style>
+<!-- companion-home-start -->
+<div class="bound opening">
+  <span id="disentangling-detection-and-abundance-to-infer-invasion-dynamics-in-new-world-screwworm-in-review"></span>
+  <div class="kicker">Journal of Economic Entomology <i></i> <span class="byline">Humphreys et al. <i></i> In press</span></div>
+  <h1 id="main-title">New World screwworm invasion dynamics</h1>
+  <p class="intro">Favorable conditions extended well beyond the estimated invasion. Compare potential abundance and estimated spread for the same week. <a class="jumpto" href="#rpi">View the persistence map</a></p>
+</div>
+<figure id="maps" class="bound" aria-labelledby="fig-title">
+  <div class="figure-head" id="fig-compare">
+    <h2 id="fig-title">Weekly maps <span>Figure 6</span></h2>
+    <div id="shortcuts" hidden role="group" aria-label="Weeks shown in Figure 6">
+      <button data-week="9" aria-pressed="false"><b>A</b> 2022-W10</button>
+      <button data-week="133" aria-pressed="true"><b>B</b> 2024-W30</button>
+      <button data-week="209" aria-pressed="false"><b>C</b> 2026-W02</button>
+    </div>
+  </div>
+  <div id="plate" role="img" aria-label="In 2024-W30 the area with high potential abundance extends far north of the inferred invasion in Central America.">
+    <img class="poster" src="assets/week-2024-30.webp" width="1280" height="720" alt="Potential abundance and estimated spread in week 30 of 2024.">
+    <div class="half"><canvas id="potential" width="656" height="720"></canvas></div>
+    <div class="half"><canvas id="spread" width="624" height="720"></canvas></div>
+  </div>
+  <div id="player" hidden>
+    <div class="transport">
+      <button id="play">Play</button>
+      <button id="prev" aria-label="Previous week" title="Previous week">Prev</button>
+      <button id="next" aria-label="Next week" title="Next week">Next</button>
+      <output id="shown" for="range" aria-live="off">2024-W30</output>
+    </div>
+    <div class="timeline"><span>2022-W01</span><input id="range" type="range" aria-label="Epidemiological week" min="0" max="211" value="133" step="1"><span>2026-W04</span></div>
+  </div>
+  <figcaption>
+    <p id="fallback" hidden>Weekly controls are unavailable. <a href="images/animation.gif">View the original animation</a>.</p>
+    <noscript><p><a href="images/animation.gif">View the original animation</a></p></noscript>
+    <p id="observation">In mid-2024, favorable conditions extend far into the United States. The estimated invasion is still concentrated in Central America.</p>
+    <p>Both maps show <strong>modeled detections per 625 km² for one week</strong>. Each map has its own color key. These historical estimates do not count observed cases or forecast where the insect will arrive.</p>
+  </figcaption>
+</figure>
+<div class="bound compare">
+  <div><h3>Potential abundance</h3><p>Red marks higher estimated intensity under local conditions, regardless of whether screwworm had arrived. A high value alone cannot establish presence.</p><a href="https://osf.io/uvqmw/files/byz47">Potential abundance GeoTIFFs</a></div>
+  <div><h3>Estimated spread</h3><p>Darker shades mark higher reconstructed infestation intensity for the selected week. Compare successive weeks to see the changing distribution. The color does not indicate speed.</p><a href="https://osf.io/uvqmw/files/jvxun">Estimated spread GeoTIFFs</a></div>
+</div>
+<span id="site-contents"></span><div class="bound companion" id="guide">
+  <h2>From the paper to the files</h2>
+  <div class="line"><strong>Figures 5 &amp; 6</strong><div><h3>Compare time and place</h3><p>Figure 5 summarizes the two estimates by latitude and week. Use the maps above to see the geography that a latitude summary leaves out. Choose A, B, or C above to revisit the three weeks in Figure 6.</p></div></div>
+  <div id="rpi" class="line"><strong>Figure 7 · Table 6</strong><div><h3>Read the Reproductive Persistence Index</h3><p>The Reproductive Persistence Index (RPI) summarizes the longest continuous period above an intensity threshold. With a 21-day generation time, 12 consecutive weeks correspond to four generation equivalents. <a href="guide.html#persistence">See how a break in that period changes the index.</a></p></div></div>
+  <!-- rpi-figure -->
+  <div class="line"><strong>R walkthrough</strong><div><h3>Follow the analysis with simulated detections</h3>
+    <p>This simplified walkthrough illustrates the main steps with <a href="https://osf.io/uvqmw/files/2aj5h">simulated points</a> and <a href="https://osf.io/uvqmw/files/zsnq4">study boundaries</a>. Original premise locations are confidential. The <a href="guide.html">reader’s guide</a> connects the maps, files, and methods.</p>
+    <div class="story"><a href="simulation.html">Simulate reports</a><a href="spatial_domain.html">Build the mesh</a><a href="response.html">Construct responses</a><a href="model.html">Examine the model</a></div>
+  </div></div>
+</div>
+<span id="external-resources"></span><div class="bound cite" id="cite">
+  <div class="kicker">Cite the study</div>
+  <h2><a href="https://doi.org/10.1093/jee/toag381">Disentangling Observation and Ecological Processes to Infer Invasion Dynamics in New World Screwworm</a></h2>
+  <p>John Humphreys, Melanie Boudreau, Amy Hudson, Annakate Schatz, Chad Fautt, Paul Hickner, Kaitlin McDonald, Benjamin Golas, Alex Arp, Kim Lohmeyer, and Lee Cohnstaedt.</p>
+  <p><em>Journal of Economic Entomology</em> · In press · <a href="https://doi.org/10.1093/jee/toag381">10.1093/jee/toag381</a></p>
+  <div class="cite-actions"><button type="button" data-copy="citation">Copy citation</button> <a href="assets/humphreys-article.bib" download>Download BibTeX</a> <a href="assets/humphreys-article.ris" download>Download RIS</a></div><div class="versions">
+    <div><h3>Paper archive</h3><p>Use the <a href="https://doi.org/10.17605/OSF.IO/UVQMW">OSF project</a> for the paper’s code and supporting files. The code snapshot is <a href="https://osf.io/uvqmw/files/gk9db">code_disentangling_nww_2026-10-12.zip</a>, version 1.</p></div>
+    <div><h3>Current development</h3><p>The <a href="https://github.com/geoepi/hominivorax-geostat">GitHub workflow</a> has changed since the paper’s analysis and will continue to evolve. Record the commit, configuration, and inputs for work that uses this version.</p></div>
+  </div>
+</div>
+<!-- companion-home-end -->
 ```
-
-::: {.callout-important icon=false}
-#### Supporting Information  
-
-This site provides demonstrative analyses to support the manuscript:   
-
-### Disentangling Detection and Abundance to Infer Invasion Dynamics in New World Screwworm (in review)         
-  
-::: 
-
-```{r fig.width=15, fig.height=15, echo=FALSE}
-#| label: fig-compare
-#| fig-cap: "Comparision of potential NWS abundance (left) and estimated spread (right) between 2022-2026 in weekly timesteps. Values in both figures represent the number NWS cases per 625 km2."
-#| 
-knitr::include_graphics(here::here("images/animation.gif"))
-
-```
-
-
-## Site Contents    
-Use the below links or tabs at the top of the page to navigate to different sections of the analysis.    
-- [**Simulation**](https://geoepi.github.io/hominivorax-geostat/simulation.html): Interactive download of supporting data and simulation of demonstrative case detections.     
-- [**Tessellation**](https://geoepi.github.io/hominivorax-geostat/spatial_domain.html): Spatial mesh construction, tessellation, and defining the spatial domain.  
-- [**Response**](https://geoepi.github.io/hominivorax-geostat/response.html): Organize NWS detections to construct the bivariate response variable for the model.     
-- [**Model**](https://geoepi.github.io/hominivorax-geostat/model.html): Model description, data organization, and model execution.   
-  
-  
-## External Resources  
-Archives of versioned data and code are available on the Open Science Framework (OSF):   
-[Hominivorax-Geostat (link)](https://osf.io/uvqmw/overview)  
-   
-   
-
-  
-  
-   
-  
-
-
-
-
-
-

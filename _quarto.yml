@@ -1,41 +1,12 @@
+# Stage the companion separately from the maintained Markdown guides in docs/.
+# The four computational tutorials remain individually renderable.
 project:
-  type: website
-  output-dir: docs
+  type: default
+  output-dir: _site
   render:
     - index.qmd
-    - home.qmd
-    - simulation.qmd
-    - spatial_domain.qmd
-    - response.qmd
-    - model.qmd
-    - preprocessing.qmd
-  
-website: 
-  title: "NWS Invasion Dynamics"
-  navbar:
-    left:
-      - href: index.qmd
-        text: Home
-      - href: simulation.qmd
-        text: Simulation
-      - href: spatial_domain.qmd
-        text: Tessellation
-      - href: response.qmd
-        text: Response
-      - href: model.qmd
-        text: Model
-    right:
-      - href: https://github.com/geoepi/hominivorax-geostat
-        text: GeoEpi
-      - icon: github
-        href: https://github.com/geoepi/hominivorax-geostat
-  page-footer:
-    right: "Built with [Quarto](https://quarto.org/)"
+  post-render:
+    - website/build.py
 
-format:
-  html:
-    theme: lux
-    toc: true
-    
+format: html
 editor: source
-
