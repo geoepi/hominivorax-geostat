@@ -1,6 +1,6 @@
 # Documentation index
 
-The [study website](https://geoepi.github.io/hominivorax-geostat/) presents the weekly maps and a simplified R walkthrough. The [reader’s guide](https://geoepi.github.io/hominivorax-geostat/guide.html) links the study files and explains the [updated RPI map](https://geoepi.github.io/hominivorax-geostat/guide.html#persistence).
+The [study website](https://geoepi.github.io/hominivorax-geostat/) presents the weekly maps, the [updated RPI map](https://geoepi.github.io/hominivorax-geostat/#rpi), and a simplified R walkthrough. The [study files](https://geoepi.github.io/hominivorax-geostat/simulation.html#download-osf-data) are listed at the start of the walkthrough.
 
 The guides below describe the maintained workflow. The [paper archive](https://doi.org/10.17605/OSF.IO/UVQMW) preserves the study materials.
 

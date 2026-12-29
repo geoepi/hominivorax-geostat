@@ -5,21 +5,30 @@ from lxml import html
 base=Path(__file__).resolve().parent
 dist=Path(sys.argv[1]).resolve()
 pages={f.name:html.parse(str(f)) for f in dist.glob("*.html") if not f.name.startswith('qa-')}
-assert set(pages)=={n+'.html' for n in ('index','simulation','spatial_domain','response','model','guide','home','model2')}
+active={'index.html','simulation.html','spatial_domain.html','response.html','model.html'}
+aliases={'home.html':'','model2.html':'model.html','guide.html':''}
+assert set(pages)==active | set(aliases)
+assert not pages['guide.html'].xpath('//main|//nav')
+assert pages['guide.html'].xpath('//script[contains(., "location.replace")]')
+assert pages['guide.html'].xpath('//a[@href="./"]')
 live='https://geoepi.github.io/hominivorax-geostat/'
 rpi='assets/rpi_class.webp'
 assert (base/rpi).read_bytes()==(dist/rpi).read_bytes()
 count=precount=tc=refs=0
 for name,page in pages.items():
-    suffix={'index.html':'','home.html':'','model2.html':'model.html'}.get(name,name)
+    suffix='' if name=='index.html' else aliases.get(name,name)
     assert page.xpath('//link[@rel="canonical"]/@href')==[live+suffix]
     assert not page.xpath('//meta[@name="robots" and contains(@content,"noindex")]')
+    if name in active:
+        assert not page.xpath('//a[starts-with(@href, "guide.html")]')
+        assert page.xpath('//nav[@id="navigation"]/a/text()')==['Maps','Simulation','Tessellation','Response','Model','Cite']
     if name=='index.html':
-        assert {'fig-compare','maps','site-contents','external-resources','cite','rpi'} <= set(page.xpath('//@id'))
-    if name in ('index.html','guide.html'):
+        assert {'fig-compare','maps','site-contents','external-resources','cite','rpi','walkthrough'} <= set(page.xpath('//@id'))
+        title=page.xpath('//*[@id="main-title"]')[0]
+        assert not any(node.text_content().strip() for node in title.itersiblings(preceding=True))
+        assert page.xpath('//*[@id="cite"]//em[text()="Journal of Economic Entomology"]')
         assert page.xpath('//figure[@id="rpi-map"]//img[@alt]/@src')==[rpi]
         assert page.xpath('//figure[@id="rpi-map"]//a[@download]/@href')==[rpi]
-        assert page.xpath('//*[@id="rpi" or @id="persistence"]')
     ids=page.xpath('//@id')
     assert len(ids)==len(set(ids)),[name,[key for key,count in collections.Counter(ids).items() if count>1]]
     for u in page.xpath('//@href|//@src'):
@@ -28,7 +37,7 @@ for name,page in pages.items():
         assert (dist/file).exists(),(name,u)
         if p.fragment:assert p.fragment in pages[file].xpath('//@id'),(name,u)
         refs+=1
-    if name in ('index.html','guide.html','home.html','model2.html'):continue
+    if name in aliases or name=='index.html':continue
     old=html.parse(str(base/'frozen'/name))
     def grab(d,sel):return collections.Counter(i.text_content() for i in d.xpath(sel))
     for key in ('//main//pre','//main//table'):
@@ -48,8 +57,11 @@ assert (precount,count,tc)==(58,12,5)
 records=json.loads((dist/'assets/search-data.js').read_text(encoding='utf-8').splitlines()[0].removeprefix("window.pageIndex=").removesuffix(";"))
 for url,_,_,_ in records:
     f=urlsplit(url)
-    assert f.path in pages
+    assert f.path in active
     if f.fragment:assert f.fragment in pages[f.path].xpath('//@id'),url
-assert {'index.html#rpi-map','guide.html#rpi-map'} <= {row[0] for row in records}
+targets=[row[0] for row in records]
+assert 'index.html#rpi-map' in targets and active <= set(targets)
+assert [row['href'] for row in json.loads((dist/'search.json').read_text(encoding='utf-8'))]==targets
+assert 'guide.html' not in (dist/'sitemap.xml').read_text(encoding='utf-8')
 assert len([a for a in (dist/'assets/humphreys-article.ris').read_text(encoding='utf-8').splitlines() if a.startswith('AU  - ')])==11
 print('All',refs,'internal links and assets plus',len(records),'search targets resolve. All supplied demonstration code, console outputs, tables, and original figures match.')

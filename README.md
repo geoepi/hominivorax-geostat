@@ -20,7 +20,7 @@ Start with [**week 30 of 2024**](https://geoepi.github.io/hominivorax-geostat/?w
 
 Both maps use modeled detections per 625 km² for the week. High potential alone cannot establish presence. A missing report cannot establish absence. The spread map describes historical intensity and does not measure movement speed.
 
-Figure 5 summarizes the same comparison across latitude and time. Figure 7 maps the longest uninterrupted period above the paper’s intensity threshold. The [updated RPI map](https://geoepi.github.io/hominivorax-geostat/#rpi) is a later version of that figure. A [Reproductive Persistence Index](https://geoepi.github.io/hominivorax-geostat/guide.html#persistence) of 4 corresponds to 12 consecutive weeks under the paper’s 21-day generation assumption.
+Figure 5 summarizes the same comparison across latitude and time. Figure 7 maps the longest uninterrupted period above the paper’s intensity threshold. The [updated RPI map](https://geoepi.github.io/hominivorax-geostat/#rpi) is a later version of that figure. A Reproductive Persistence Index of 4 corresponds to 12 consecutive weeks under the paper’s 21-day generation assumption.
 
 ## Explore the methods
 

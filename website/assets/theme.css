@@ -29,7 +29,6 @@ p+p,p+blockquote,blockquote+p{margin-top:12px}
 .brand b{padding-inline:4px;color:#6e9b9b}
 .opening{padding-block:32px 25px}
 .kicker{font-size:13px;letter-spacing:.068em;font-weight:700;color:var(--key);margin-bottom:11px}
-.kicker i{display:inline-block;vertical-align:.24em;width:4px;height:4px;margin-inline:6px;background:#ba7223;border-radius:100%}
 .intro{font-size:clamp(18px,1.48vw,21px);max-width:820px;line-height:1.45;margin-top:12px;color:var(--mut)}
 figure.bound{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:white;box-shadow:0 7px 22px #0f334209}
 .figure-head{padding:12px 22px;border-bottom:1px solid var(--line);background:var(--sheet)}
@@ -88,7 +87,6 @@ figcaption p{color:var(--mut);font-size:16px;max-width:925px}
  .brand span{display:none}
  .opening{padding-block:24px 18px}
  .kicker{font-size:12px;letter-spacing:.015em}
- .kicker i{margin-inline:3px}
  .intro{font-size:17px}
  .figure-head{display:block;padding:13px 10px}
  .figure-head h2{font-size:18px;display:flex;align-items:center;justify-content:space-between;padding-inline:3px}
@@ -204,21 +202,13 @@ th{background:var(--sheet);font-weight:650}
 .equation{background:#f6f9fb;border-radius:7px;padding:12px 17px;margin:15px 0 20px;overflow-x:auto;color:#0b2b40}
 .equation p{margin:0;max-width:none;min-width:max-content;padding:4px}
 math{font-size:1.08em}
-.file-list,.steps{margin:20px 0}
-.file-list a,.steps li{padding:13px 4px;display:grid;grid-template-columns:30% minmax(0,1fr);align-items:center;border-top:1px solid var(--line);gap:18px;text-decoration:none}
-.file-list a:last-child,.steps li:last-child{border-bottom:1px solid var(--line)}
+.file-list{margin:20px 0}
+.file-list a{padding:13px 4px;display:grid;grid-template-columns:30% minmax(0,1fr);align-items:center;border-top:1px solid var(--line);gap:18px;text-decoration:none}
+.file-list a:last-child{border-bottom:1px solid var(--line)}
 .file-list a:hover{background:var(--sheet)}
 .file-list strong,.file-list small{display:block}
 .file-list small{color:var(--mut);font-size:.9rem}
 .file-list a span:last-child{font:normal .92rem/1.45 Consolas,monospace;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:#abc6c4;text-underline-offset:4px}
-.steps{list-style:none;padding:0}
-.steps a{font-weight:600}
-.doc-links{display:grid;grid-template-columns:1fr 1fr;gap:9px 25px;margin:18px 0 25px}
-.durations{display:grid;gap:26px;grid-template-columns:1fr 1fr;background:#f3f7f9;border-radius:9px;margin:23px 0;padding:22px}
-.durations span{color:#33586b;font-size:.94rem}
-.weeks{display:grid;grid-template-columns:repeat(13,1fr);gap:3px;margin:12px 0}
-.weeks i{display:block;height:24px;background:var(--key);border-radius:2px}
-.weeks .gap{background:white;border:1px dashed #547273}
 .pagination{border-top:1px solid var(--line);padding-top:23px}
 .pagination a{font-weight:600}
 .pagination a:last-child{text-align:right}
@@ -269,17 +259,15 @@ dialog label{font-weight:600;font-size:1.19rem}
  .intro{font-size:1.08rem}
  .transport{gap:5px}.transport button{font-size:.92rem;padding-inline:8px}
  #play{min-width:64px}.transport output{font-size:.92rem;min-width:80px}
- .pairs,.durations{grid-template-columns:1fr;gap:14px}
- .file-list a,.steps li,.terms{grid-template-columns:1fr;gap:6px}
+ .pairs{grid-template-columns:1fr;gap:14px}
+ .file-list a,.terms{grid-template-columns:1fr;gap:6px}
  .file-list small{display:inline;margin-left:9px}
  .file-list strong{display:inline}
  .terms dd+dt{margin-top:10px}
  .chart figcaption{padding:11px}
  .chart .view-week{display:block;margin:4px 0 0}
  .reading-note{padding:14px}
- .doc-links{grid-template-columns:1fr}
  .pagination a{font-size:1rem}
- .durations{padding:14px}
  .enlarge span{opacity:.95;font-size:.8rem}
  dialog{padding:12px}
  #viewer form{flex-wrap:wrap;gap:6px 14px}
@@ -308,9 +296,6 @@ dialog label{font-weight:600;font-size:1.19rem}
  .cite{break-inside:avoid}
 }
 
-
-.byline{white-space:nowrap}
-@media(max-width:520px){.index .opening .kicker>i{display:none}.index .byline{display:block}}
 
 .jumpto{display:inline-block;font-size:1rem;font-weight:600}
 #rpi{padding-bottom:0}

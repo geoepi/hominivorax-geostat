@@ -14,12 +14,11 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-head bound" id="top">
 <a class="brand" href="./" aria-label="GeoEpi Hominivorax home"><img src="assets/mark.png" width="48" height="48" alt=""><span>GeoEpi <b>/</b> Hominivorax</span></a>
-<nav id="navigation" aria-label="Main navigation"><a href="./" aria-current="page">Maps</a><a href="simulation.html">Simulation</a><a href="spatial_domain.html">Tessellation</a><a href="response.html">Response</a><a href="model.html">Model</a><a href="guide.html">Reader’s guide</a><a href="./#cite">Cite</a></nav>
+<nav id="navigation" aria-label="Main navigation"><a href="./" aria-current="page">Maps</a><a href="simulation.html">Simulation</a><a href="spatial_domain.html">Tessellation</a><a href="response.html">Response</a><a href="model.html">Model</a><a href="./#cite">Cite</a></nav>
 <div class="tools"><button id="search" aria-label="Search site" title="Search site"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg></button><button id="menubtn" aria-expanded="false" aria-controls="navigation">Menu</button></div>
 </header>
 <main id="content" tabindex="-1"><span id="quarto-document-content"></span><div class="bound opening">
   <span id="disentangling-detection-and-abundance-to-infer-invasion-dynamics-in-new-world-screwworm-in-review"></span>
-  <div class="kicker">Journal of Economic Entomology <i></i> <span class="byline">Humphreys et al. <i></i> In press</span></div>
   <h1 id="main-title">New World screwworm invasion dynamics</h1>
   <p class="intro">Favorable conditions extended well beyond the estimated invasion. Compare potential abundance and estimated spread for the same week. <a class="jumpto" href="#rpi">View the persistence map</a></p>
 </div>
@@ -57,17 +56,17 @@
   <div><h3>Potential abundance</h3><p>Red marks higher estimated intensity under local conditions, regardless of whether screwworm had arrived. A high value alone cannot establish presence.</p><a href="https://osf.io/uvqmw/files/byz47">Potential abundance GeoTIFFs</a></div>
   <div><h3>Estimated spread</h3><p>Darker shades mark higher reconstructed infestation intensity for the selected week. Compare successive weeks to see the changing distribution. The color does not indicate speed.</p><a href="https://osf.io/uvqmw/files/jvxun">Estimated spread GeoTIFFs</a></div>
 </div>
-<span id="site-contents"></span><div class="bound companion" id="guide">
+<span id="guide"></span><div class="bound companion" id="site-contents">
   <h2>From the paper to the files</h2>
   <div class="line"><strong>Figures 5 &amp; 6</strong><div><h3>Compare time and place</h3><p>Figure 5 summarizes the two estimates by latitude and week. Use the maps above to see the geography that a latitude summary leaves out. Choose A, B, or C above to revisit the three weeks in Figure 6.</p></div></div>
-  <div id="rpi" class="line"><strong>Figure 7 · Table 6</strong><div><h3>Read the Reproductive Persistence Index</h3><p>The Reproductive Persistence Index (RPI) summarizes the longest continuous period above an intensity threshold. With a 21-day generation time, 12 consecutive weeks correspond to four generation equivalents. <a href="guide.html#persistence">See how a break in that period changes the index.</a></p></div></div>
+  <div id="rpi" class="line"><strong>Figure 7 · Table 6</strong><div><h3>Read the Reproductive Persistence Index</h3><p>The Reproductive Persistence Index (RPI) summarizes the longest continuous period above an intensity threshold. With a 21-day generation time, 12 consecutive weeks correspond to four generation equivalents.</p></div></div>
   <figure class="chart rpi-map" id="rpi-map">
 <a href="assets/rpi_class.webp" class="enlarge" aria-label="Enlarge the updated RPI map">
 <img src="assets/rpi_class.webp" width="2048" height="1582" loading="lazy" alt="Reproductive Persistence Index classes across the Americas and Caribbean. Gray denotes Transient/Sink, tan Seasonal, orange Multi-Season, and green Endemic Core."><span>Enlarge</span></a>
 <figcaption><strong>Updated RPI map.</strong> This is a revised version of Figure 7 from the <a href="https://doi.org/10.1093/jee/toag381">paper</a>. The four classes describe modeled persistence potential. They do not confirm local establishment. <a href="assets/rpi_class.webp" download="rpi_class.webp">Download map (WebP)</a></figcaption>
 </figure>
-  <div class="line"><strong>R walkthrough</strong><div><h3>Follow the analysis with simulated detections</h3>
-    <p>This simplified walkthrough illustrates the main steps with <a href="https://osf.io/uvqmw/files/2aj5h">simulated points</a> and <a href="https://osf.io/uvqmw/files/zsnq4">study boundaries</a>. Original premise locations are confidential. The <a href="guide.html">reader’s guide</a> connects the maps, files, and methods.</p>
+  <div id="walkthrough" class="line"><strong>R walkthrough</strong><div><h3>Follow the analysis with simulated detections</h3>
+    <p>This simplified walkthrough illustrates the main steps with <a href="https://osf.io/uvqmw/files/2aj5h">simulated points</a> and <a href="https://osf.io/uvqmw/files/zsnq4">study boundaries</a>. Original premise locations are confidential.</p>
     <div class="story"><a href="simulation.html">Simulate reports</a><a href="spatial_domain.html">Build the mesh</a><a href="response.html">Construct responses</a><a href="model.html">Examine the model</a></div>
   </div></div>
 </div>

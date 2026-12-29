@@ -68,7 +68,7 @@ cite=f'{names}. In press. {paper}. Journal of Economic Entomology. {DOI}'
 }
 """%(' and '.join(aslist),paper,DOI))
 (assets/'humphreys-article.ris').write_text('TY  - JOUR\n'+''.join('AU  - '+a+'\n' for a in aslist)+f'TI  - {paper}\nJO  - Journal of Economic Entomology\nN1  - In press\nDO  - 10.1093/jee/toag381\nUR  - {DOI}\nER  -\n',encoding='utf-8')
-navigation={'index':'Maps','simulation':'Simulation','spatial_domain':'Tessellation','response':'Response','model':'Model','guide':'Reader’s guide'}
+navigation={'index':'Maps','simulation':'Simulation','spatial_domain':'Tessellation','response':'Response','model':'Model'}
 page_ids=list(navigation)
 books=[]
 def as_html(el): return html.tostring(el, encoding='unicode', method='html', with_tail=False)
@@ -88,7 +88,7 @@ def frame(slug,title,desc,main):
 <meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="{esc(desc)}"><meta name="theme-color" content="#102d43">
 <meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(desc)}">
-<meta property="og:image" content="{LIVE}assets/{'rpi_class.webp' if slug=='guide' else 'week-2024-30.webp'}">
+<meta property="og:image" content="{LIVE}assets/week-2024-30.webp">
 <title>{esc(title)} | GeoEpi</title>
 <link rel="icon" href="assets/mark.png"><link rel="stylesheet" href="assets/theme.css">
 <script defer src="assets/search-data.js"></script><script defer src="assets/site.js"></script>{scripts}
@@ -108,7 +108,7 @@ def frame(slug,title,desc,main):
     (dst/(slug+'.html')).write_text(content,encoding='utf-8')
     d=html.fromstring(content)
     books.append([slug+'.html',navigation[slug],title,desc])
-    for node in d.xpath('//main//section[@id]|//main//figure[@id]|//main//div[@id="cite" or @id="guide"]'):
+    for node in d.xpath('//main//section[@id]|//main//figure[@id]|//main//div[@id="cite" or @id="site-contents"]'):
         h=node.xpath('(.//h2|.//h3|.//figcaption)[1]')
         if not h:continue
         where=node.get('id')
@@ -122,25 +122,21 @@ def frame(slug,title,desc,main):
         books.append([slug+'.html#'+where,navigation[slug],label,words[len(excerpt(h[0])):].strip() if words.startswith(excerpt(h[0])) else words])
 def lesson(slug,title,desc,parts,extra=''):
     num=page_ids.index(slug)
-    guide=slug=='guide'
-    label='Study resources' if guide else f'R walkthrough &nbsp;·&nbsp; {num} of 4 &nbsp;·&nbsp; {navigation[slug]}'
+    label=f'R walkthrough &nbsp;·&nbsp; {num} of {len(page_ids)-1} &nbsp;·&nbsp; {navigation[slug]}'
     toc=''.join(f'<a href="#{a}">{b}</a>' for a,b,c in parts)
     chapters=''.join(f'<section id="{a}" class="chapter"><h2>{b}</h2>{c}</section>' for a,b,c in parts)
-    if not guide:
-        toggle='<button id="toggle" aria-pressed="false">Expand all code</button>'
-        foot='<a href="guide.html#files">Data &amp; files</a>'
-    else:
-        toggle=''
-        foot='<a href="./#cite">Cite this study</a>'
+    toggle='<button id="toggle" aria-pressed="false">Expand all code</button>'
+    foot='<a href="simulation.html#download-osf-data">Data &amp; files</a>'
     older=page_ids[num-1]
-    newer=page_ids[(num+1)%6]
-    if guide: older='index';newer='simulation'
+    newer=page_ids[(num+1)%len(page_ids)]
+    next_href='./#maps' if newer=='index' else newer+'.html'
+    next_label='Return to' if newer=='index' else 'Next'
     main=f'''<div id="title-block-header" class="bound opening"><div id="overview" class="kicker">{label}</div><h1>{title}</h1><p class="intro">{desc}</p>{extra}</div>
     <div class="reading bound"><aside><div class="aside-inner"><p class="toc-label">On this page</p><nav aria-label="Page contents">{toc}</nav><div class="side-bottom">{toggle}{foot}</div></div></aside>
     <article class="chapters">{chapters}
     <nav class="pagination" aria-label="Continue reading">
-    <a href="{older}.html"><small>{'Return to' if guide else 'Previous'}</small>{navigation[older]}</a>
-    <a href="{newer}.html"><small>{'Start the walkthrough' if guide else 'Next'}</small>{navigation[newer]}</a>
+    <a href="{older}.html"><small>Previous</small>{navigation[older]}</a>
+    <a href="{next_href}"><small>{next_label}</small>{navigation[newer]}</a>
     </nav></article></div>'''
     frame(slug,title,desc,main)
 def plot(srcname,cap,alt,aid='',week=''):
@@ -280,33 +276,30 @@ sub('run-model','INLA call')+p('This excerpt illustrates the fit. The model was 
 p('The <a href="https://osf.io/uvqmw/files/gk9db">paper archive</a> preserves the study code. The <a href="'+GH+'/blob/main/docs/user-workflow.md">operator guide</a> covers the maintained workflow.'))]
 lesson('model','Examine the joint model','Reporting opportunity varies across geography. The model links the pattern of reports to the intensity of positive counts through a shared spatial effect.',parts,
 lead('These examples illustrate the model structure using the two <a href="response.html">responses</a>.'))
-parts=[
-('reading','Read a pair of maps',
-p('Begin with <a href="index.html?week=2024-W30#maps">week 30 of 2024</a>. The model estimated favorable conditions across large parts of the United States. For the same week the inferred distribution was concentrated in Central America.')+
-'<dl class="terms"><dt>Potential abundance</dt><dd>What could local conditions support? The model estimates intensity independently of whether screwworm had arrived.</dd><dt>Estimated spread</dt><dd>Where had the invasion progressed? The reconstructed intensity describes that week’s distribution. Map color does not measure velocity.</dd><dt>Units</dt><dd>Both panels use modeled detections per 625 km² in a week. Use the legend attached to each panel.</dd></dl>'+
-group('Compare across time','<a href="index.html?week=2022-W10#maps">2022-W10</a> and <a href="index.html?week=2026-W02#maps">2026-W02</a> show the early and later distributions. Figure 5 summarizes the same two quantities by latitude and week. Figure 6 restores the geography.')),
-('persistence','Interpret persistence',
-rpi_figure()+
-p('Figure 7 and Table 6 summarize how long modeled intensity remained above the study threshold. The Reproductive Persistence Index (RPI) uses the longest uninterrupted run at each location. Under the paper’s 21-day generation assumption, three weeks count as one generation equivalent.')+
-'<div class="durations"><div><strong>12 consecutive weeks</strong><div class="weeks" aria-hidden="true">'+'<i></i>'*12+'</div><span>Longest run 12 weeks · RPI 4</span></div><div><strong>Two runs of six weeks</strong><div class="weeks" aria-hidden="true">'+'<i></i>'*6+'<i class="gap"></i>'+'<i></i>'*6+'</div><span>Longest run 6 weeks · RPI 2</span></div></div>'+
-p('Both examples contain 12 weeks above the threshold. A week below it breaks the second sequence. The index summarizes potential duration and cannot establish how many generations occurred.')),
-('workflow','Follow the methods',
-p('The walkthrough uses simulated reports to illustrate the main steps. Each page pairs a scientific explanation with the original example code.')+
-'<ol class="steps"><li><a href="simulation.html">Simulation</a><span>Turn weekly intensity maps into artificial report locations.</span></li><li><a href="spatial_domain.html">Tessellation</a><span>Define the mesh and the neighborhoods around its vertices.</span></li><li><a href="response.html">Response</a><span>Represent detections as individual points and as counts within neighborhoods.</span></li><li><a href="model.html">Model</a><span>Link the reporting and count components through a shared spatial effect.</span></li></ol>'+
-sub('validation','Read a validation result')+p('The first tier ranks reported locations relative to available background locations. Its presence–background AUC describes that ranking. The second tier compares predicted counts with held-out positive counts. These measures answer different questions.')),
-('files','Find the study files',
-p('The <a href="'+OSF+'">OSF project</a> contains the paper’s archived materials. Each link opens the record for that file, with download and version information.')+files()+
-p('Original premise locations are confidential. The simulated points support the teaching examples. Use the paper for the study methods and the archived rasters to explore the published estimates.')),
-('documentation','Use the current repository',
-p('GitHub hosts the evolving workflow. When using that code, record the commit, inputs, and configuration. Use the archived snapshot above when referring to the paper’s code.')+
-'<div class="doc-links">'+''.join(f'<a href="{GH}/blob/main/docs/{u}">{t}</a>' for u,t in [('model-workflow-overview.md','Model overview'),('interpretation-guide.md','Interpretation guide'),('validation.md','Validation methods'),('user-workflow.md','Operator guide'),('developer/model-architecture.md','Software architecture'),('README.md','Documentation index')])+'</div>'+
-p('The <a href="./#cite">study citation</a> includes the authors, DOI, and citation downloads.'))]
-lesson('guide','Reader’s guide and study files','Interpret the weekly maps, connect them to the paper, and find the code, spatial data, and documentation.',parts)
+
 (assets/'search-data.js').write_text('window.pageIndex='+json.dumps(books,ensure_ascii=False)+';\n',encoding='utf-8')
 # Keep the previous Quarto search endpoint current for bookmarks and older clients.
 search=[{'objectID':href,'href':href,'title':section,'section':label,'text':body} for href,section,label,body in books]
 (dst/'search.json').write_text(json.dumps(search,ensure_ascii=False)+'\n',encoding='utf-8')
 (dst/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+''.join('<url><loc>'+LIVE+('' if n=='index' else n+'.html')+'</loc></url>\n' for n in navigation)+'</urlset>\n',encoding='utf-8')
+# Existing bookmarks should land on the relevant material without a separate guide.
+(dst/'guide.html').write_text(f'''<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<link rel="canonical" href="{LIVE}">
+<noscript><meta http-equiv="refresh" content="0;url=./"></noscript>
+<title>Maps | GeoEpi</title></head><body>
+<p><a href="./">Open the study website</a></p>
+<script>
+const sections = new Map([
+  ['#reading', '#maps'], ['#persistence', '#rpi'], ['#rpi-map', '#rpi-map'],
+  ['#workflow', '#walkthrough'], ['#validation', '#cite'], ['#documentation', '#cite']
+]);
+const files = location.hash === '#files';
+const path = files ? 'simulation.html' : './';
+const section = files ? '#download-osf-data' : (sections.get(location.hash) || '');
+location.replace(path + location.search + section);
+</script></body></html>
+''', encoding='utf-8')
 for old,current in [('home','index'),('model2','model')]:
     # The legacy model page omitted the Slurm block and combined formula and fitting.
     # Point old line links at the matching block, as the code itself has changed.
