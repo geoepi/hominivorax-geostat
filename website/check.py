@@ -21,6 +21,11 @@ for name,page in pages.items():
     assert not page.xpath('//meta[@name="robots" and contains(@content,"noindex")]')
     if name in active:
         assert not page.xpath('//a[starts-with(@href, "guide.html")]')
+        for url in page.xpath('//head/link[@rel="stylesheet"]/@href|//head/script[@src]/@src'):
+            asset=urlsplit(url)
+            if not asset.netloc:
+                expected=hashlib.sha256((dist/asset.path).read_bytes()).hexdigest()[:12]
+                assert asset.query=='v='+expected,(name,url)
         assert page.xpath('//nav[@id="navigation"]/a/text()')==['Maps','Simulation','Tessellation','Response','Model','Cite']
     if name=='index.html':
         assert {'fig-compare','maps','site-contents','external-resources','cite','rpi','walkthrough'} <= set(page.xpath('//@id'))

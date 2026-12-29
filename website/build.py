@@ -1,6 +1,7 @@
 """Build the GitHub Pages companion using the reviewed Quarto examples."""
 from pathlib import Path
 from html import escape as esc
+from hashlib import sha256
 from lxml import html
 from copy import deepcopy
 import json, os, shutil, subprocess, sys
@@ -324,4 +325,15 @@ print(len(navigation),'pages,',len(books),'search entries,',len(list(dst.glob('*
 
 with (assets/'search-data.js').open('a', encoding='utf-8') as handle:
     handle.write('window.citationText='+json.dumps(cite,ensure_ascii=False)+';\n')
+
+# A new page can arrive while a browser still has the previous player or
+# stylesheet cached. Version the local assets once the search index is complete.
+versions={f'assets/{file.name}':sha256(file.read_bytes()).hexdigest()[:12]
+          for file in assets.iterdir() if file.suffix in {'.css','.js'}}
+for slug in page_ids:
+    path=dst/(slug+'.html')
+    content=path.read_text(encoding='utf-8')
+    for url,version in versions.items():
+        content=content.replace(f'"{url}"', f'"{url}?v={version}"')
+    path.write_text(content,encoding='utf-8')
 subprocess.run([sys.executable,str(here/'check.py'),str(dst)],check=True)
