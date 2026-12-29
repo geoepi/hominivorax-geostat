@@ -108,13 +108,22 @@ def frame(slug,title,desc,main):
     (dst/(slug+'.html')).write_text(content,encoding='utf-8')
     d=html.fromstring(content)
     books.append([slug+'.html',navigation[slug],title,desc])
-    for node in d.xpath('//main//section[@id]|//main//figure[@id]|//main//div[@id="cite" or @id="site-contents"]'):
+    for source in d.xpath('//main//section[@id]|//main//figure[@id]|//main//div[@id="cite" or @id="site-contents"]'):
+        # Removing nested tables from the parent excerpt must leave them available
+        # for their own search entries.
+        node=deepcopy(source)
         h=node.xpath('(.//h2|.//h3|.//figcaption)[1]')
         if not h:continue
         where=node.get('id')
         if where=='overview':continue
         label=excerpt(h[0])
         if where=='rpi-map':label='Updated RPI map · Figure 7'
+        if where=='rpi-classes':
+            label='Reproductive Persistence Index (RPI) classes · Table 6'
+            for el in node.xpath('.//*[@aria-hidden="true"]'):el.drop_tree()
+            words=' '.join(excerpt(n) for n in node.xpath('.//p|.//th|.//td'))
+            books.append([slug+'.html#'+where,navigation[slug],label,words])
+            continue
         if where=='cite':label='Cite the study'
         if where=='maps': label='Weekly maps · Figure 6'
         for el in node.xpath('.//pre|.//summary|.//math|.//button|.//script|.//table|.//section'):el.drop_tree()

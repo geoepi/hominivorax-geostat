@@ -51,7 +51,14 @@ figure.bound{border:1px solid var(--line);border-radius:12px;overflow:hidden;bac
 #range{flex:1;height:30px;min-width:48px;width:100%}
 figcaption{padding:20px 26px 24px}
 figcaption p{color:var(--mut);font-size:16px;max-width:925px}
-#observation{font-size:19px;line-height:1.4;font-weight:600;color:var(--ink);max-width:980px}
+#maps figcaption p{max-width:none}
+.map-summary{font-size:1.08rem;line-height:1.55;color:var(--ink)}
+.map-summary a{font-weight:600}
+.map-example{display:grid;grid-template-columns:9rem 1fr;gap:1rem;align-items:center;border-left:3px solid var(--key);background:var(--pale);padding:15px 19px;margin:16px 0}
+.example-reference{display:flex;flex-direction:column;gap:5px;align-items:start}
+.example-reference strong{color:var(--key)}
+#example-week{font-size:.92rem;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+#observation{font-size:1.03rem;color:var(--ink);line-height:1.5}
 .compare,.versions{display:grid;grid-template-columns:1fr 1fr;gap:5%;margin-top:27px}
 .compare p,.line p,.versions p{margin:7px 0 9px}
 .compare a,.story a{font-weight:600;font-size:16px}
@@ -103,7 +110,9 @@ figcaption p{color:var(--mut);font-size:16px;max-width:925px}
  #play{min-width:69px}
  .transport output{font-size:15px;padding-left:1px;min-width:80px}
  figcaption{padding:17px 14px}
- #observation{font-size:17px}
+ .map-example{grid-template-columns:1fr;gap:8px;padding:13px 14px}
+ .example-reference{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:4px 15px}
+ #observation,.map-summary{font-size:1rem}
  .compare,.versions{grid-template-columns:1fr;gap:22px}
  .line{grid-template-columns:1fr;gap:9px}
  .companion{margin-top:38px}
@@ -297,7 +306,6 @@ dialog label{font-weight:600;font-size:1.19rem}
 }
 
 
-.jumpto{display:inline-block;font-size:1rem;font-weight:600}
 #rpi{padding-bottom:0}
 .rpi-map{max-width:100%;margin:18px auto 30px}
 .rpi-map .enlarge img{max-height:none}
@@ -315,5 +323,38 @@ body{border-top:4px solid var(--ink)}
 @media(max-width:680px){
  .rpi-map figcaption{padding:13px 14px}
  .rpi-map .enlarge span{font-size:.84rem;right:5px;bottom:4px}
- .jumpto{margin-top:6px}
+}
+
+#rpi-classes{max-width:932px;margin:0 auto 34px}
+#rpi-title{display:flex;align-items:baseline;gap:.8rem;flex-wrap:wrap}
+#rpi-title span{border-left:1px solid #bdcfd1;padding-left:.85rem;color:var(--key);font-size:.95rem;letter-spacing:0;white-space:nowrap}
+#rpi-definition{margin:10px 0 18px;font-size:1rem;line-height:1.55}
+#rpi-classes table{width:100%;white-space:normal;font-size:1rem;line-height:1.4;border-bottom:1px solid var(--line)}
+#rpi-classes :is(th,td){padding:13px 14px}
+#rpi-classes thead th{font-size:.94rem;color:var(--ink)}
+#rpi-classes tbody th{background:none;color:var(--ink);white-space:nowrap}
+#rpi-classes td span{display:none}
+.swatch{display:inline-block;width:1.1rem;height:1.1rem;margin-right:.6rem;border-radius:3px;border:1px solid #102d4330;vertical-align:-.16rem;print-color-adjust:exact}
+.swatch.transient{background:#f0f0f0}
+.swatch.seasonal{background:#d4b487}
+.swatch.multi-season{background:#fdae61}
+.swatch.endemic{background:#1a9850}
+@media(max-width:900px){
+ #rpi-classes :is(th,td){padding:12px 9px}
+}
+@media screen and (max-width:740px){
+ #rpi-title{gap:4px;flex-direction:column}
+ #rpi-title span{order:-1;border:0;padding:0}
+ #rpi-classes table,#rpi-classes tbody{display:block}
+ #rpi-classes thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #rpi-classes tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;align-items:end;border-top:1px solid var(--line);padding:15px 0}
+ #rpi-classes :is(th,td){border:0;padding:0;min-width:0}
+ #rpi-classes tbody th,#rpi-classes td:last-child{grid-column:1/-1}
+ #rpi-classes tbody th{font-size:1.07rem}
+ #rpi-classes td span{display:block;font-size:.83rem;color:var(--mut);font-weight:600;margin-bottom:2px}
+}
+@media print{
+ #rpi-classes,.map-example{break-inside:avoid}
+ #rpi-classes table,#rpi-classes thead th{font-size:9pt}
+ #rpi-classes :is(th,td){padding:7px}
 }

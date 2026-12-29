@@ -14,13 +14,25 @@
   buffer.height=720;
   const brush=buffer.getContext('2d');
   let current=-1, goal=133, busy=false, playing=false, timer=0;
-  const insight={
-    9:'In early 2022, potential abundance extends through much of Central America. The estimated invasion is concentrated near Panama.',
-    133:'In mid-2024, favorable conditions extend far into the United States. The estimated invasion is still concentrated in Central America.',
-    209:'By early 2026, the estimated invasion extends into southern Mexico. Potential abundance has contracted across much of the north.'
-  };
-  const fallback='Look for places where potential abundance is high while estimated spread remains low. Local conditions alone cannot establish arrival.';
+  const examples=[
+    {week:9, panel:'A', text:'In early 2022, potential abundance extended through much of Central America. The estimated invasion was concentrated near Panama.'},
+    {week:133, panel:'B', text:$('observation').textContent},
+    {week:209, panel:'C', text:'By early 2026, the estimated invasion extended into southern Mexico. Potential abundance had contracted across much of the north.'}
+  ];
+  let example=examples[1];
   function date(n){return (2022+Math.floor(n/52))+'-W'+String(n%52+1).padStart(2,'0')}
+  // Keep each dated example readable until the next featured week. The map's
+  // week, slider, accessible description and pressed button always track the frame.
+  function showExample(n){
+    let next=examples[0];
+    for(const item of examples)if(item.week<=n)next=item;
+    if(next===example)return;
+    example=next;
+    $('example-panel').textContent='Figure 6'+example.panel;
+    $('example-week').textContent='Show '+date(example.week);
+    $('example-week').href='?week='+date(example.week)+'#maps';
+    $('observation').textContent=example.text;
+  }
   function stop(){
     playing=false;
     clearTimeout(timer);
@@ -33,12 +45,13 @@
     timer=setTimeout(()=>{request(current+1)},300);
   }
   function update(){
-    const d=date(current), label=insight[current] || fallback;
+    const d=date(current);
+    showExample(current);
     $('shown').textContent=d;
     $('range').value=current;
     $('range').setAttribute('aria-valuetext',d);
-    $('observation').textContent=label;
-    $('plate').setAttribute('aria-label','Paired maps for '+d+'. '+label);
+    const note=current===example.week?' '+example.text:'';
+    $('plate').setAttribute('aria-label','Potential abundance and estimated spread for '+d+'.'+note);
     $('plate').dataset.frame=current;
     $('prev').disabled=current===0;
     $('next').disabled=current===211;
@@ -86,12 +99,19 @@
       $('player').hidden=true;
       $('fallback').hidden=false;
       $('shortcuts').hidden=true;
-      $('observation').textContent='Static view of 2024-W30. '+insight[133];
-      $('plate').setAttribute('aria-label',insight[133]);
+      showExample(133);
+      $('plate').setAttribute('aria-label','Static view of 2024-W30. '+example.text);
       console.error(e);
     } finally {busy=false}
   }
   function seek(n){stop();request(n)}
+  $('example-week').addEventListener('click',e=>{
+    if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    e.preventDefault();
+    seek(example.week);
+    $('maps').focus({preventScroll:true});
+    $('maps').scrollIntoView({block:'start'});
+  });
   document.querySelectorAll('[data-week]').forEach(b=>b.addEventListener('click',()=>seek(+b.dataset.week)));
   $('range').addEventListener('input',e=>seek(+e.target.value));
   $('prev').addEventListener('click',()=>seek(goal-1));

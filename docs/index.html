@@ -20,9 +20,8 @@
 <main id="content" tabindex="-1"><span id="quarto-document-content"></span><div class="bound opening">
   <span id="disentangling-detection-and-abundance-to-infer-invasion-dynamics-in-new-world-screwworm-in-review"></span>
   <h1 id="main-title">New World screwworm invasion dynamics</h1>
-  <p class="intro">Favorable conditions extended well beyond the estimated invasion. Compare potential abundance and estimated spread for the same week. <a class="jumpto" href="#rpi">View the persistence map</a></p>
 </div>
-<figure id="maps" class="bound" aria-labelledby="fig-title">
+<figure id="maps" class="bound" aria-labelledby="fig-title" tabindex="-1">
   <div class="figure-head" id="fig-compare">
     <h2 id="fig-title">Weekly maps <span>Figure 6</span></h2>
     <div id="shortcuts" hidden role="group" aria-label="Weeks shown in Figure 6">
@@ -31,7 +30,7 @@
       <button data-week="209" aria-pressed="false"><b>C</b> 2026-W02</button>
     </div>
   </div>
-  <div id="plate" role="img" aria-label="In 2024-W30 the area with high potential abundance extends far north of the inferred invasion in Central America.">
+  <div id="plate" role="img" aria-label="In 2024-W30, seasonally favorable conditions extended well into the United States while the reconstructed distribution remained concentrated in Central America.">
     <img class="poster" src="assets/week-2024-30.webp" width="1280" height="720" alt="Potential abundance and estimated spread in week 30 of 2024.">
     <div class="half"><canvas id="potential" width="656" height="720"></canvas></div>
     <div class="half"><canvas id="spread" width="624" height="720"></canvas></div>
@@ -48,23 +47,67 @@
   <figcaption>
     <p id="fallback" hidden>Weekly controls are unavailable. <a href="images/animation.gif">View the original animation</a>.</p>
     <noscript><p><a href="images/animation.gif">View the original animation</a></p></noscript>
-    <p id="observation">In mid-2024, favorable conditions extend far into the United States. The estimated invasion is still concentrated in Central America.</p>
+    <p class="map-summary">Favorable environmental conditions may extend well beyond the estimated invasion front. Potential abundance and reconstructed spread are shown for the same week. <a href="#rpi">View the persistence map</a> to identify areas where environmental conditions remain favorable for sustained reproduction.</p>
+    <div class="map-example">
+      <div class="example-reference"><strong id="example-panel">Figure 6B</strong><a id="example-week" href="?week=2024-W30#maps">Show 2024-W30</a></div>
+      <p id="observation">For example, in mid-2024, seasonally favorable conditions extended well into the United States. However, the reconstructed distribution of New World screwworm remained concentrated in Central America.</p>
+    </div>
     <p>Both maps show <strong>modeled detections per 625 km² for one week</strong>. Each map has its own color key. These historical estimates do not count observed cases or forecast where the insect will arrive.</p>
   </figcaption>
 </figure>
 <div class="bound compare">
-  <div><h3>Potential abundance</h3><p>Red marks higher estimated intensity under local conditions, regardless of whether screwworm had arrived. A high value alone cannot establish presence.</p><a href="https://osf.io/uvqmw/files/byz47">Potential abundance GeoTIFFs</a></div>
-  <div><h3>Estimated spread</h3><p>Darker shades mark higher reconstructed infestation intensity for the selected week. Compare successive weeks to see the changing distribution. The color does not indicate speed.</p><a href="https://osf.io/uvqmw/files/jvxun">Estimated spread GeoTIFFs</a></div>
+  <div><h3>Potential abundance</h3><p>Warmer colors indicate higher estimated intensity under local environmental conditions, regardless of whether screwworm had arrived. A high value alone cannot establish presence.</p><a href="https://osf.io/uvqmw/files/byz47">Potential abundance GeoTIFFs</a></div>
+  <div><h3>Estimated spread</h3><p>Darker tones indicate higher reconstructed infestation intensity for the selected week. The values do not indicate the rate of spread.</p><a href="https://osf.io/uvqmw/files/jvxun">Estimated spread GeoTIFFs</a></div>
 </div>
 <span id="guide"></span><div class="bound companion" id="site-contents">
-  <h2>From the paper to the files</h2>
+  <h2>Comparison with the published study</h2>
   <div class="line"><strong>Figures 5 &amp; 6</strong><div><h3>Compare time and place</h3><p>Figure 5 summarizes the two estimates by latitude and week. Use the maps above to see the geography that a latitude summary leaves out. Choose A, B, or C above to revisit the three weeks in Figure 6.</p></div></div>
-  <div id="rpi" class="line"><strong>Figure 7 · Table 6</strong><div><h3>Read the Reproductive Persistence Index</h3><p>The Reproductive Persistence Index (RPI) summarizes the longest continuous period above an intensity threshold. With a 21-day generation time, 12 consecutive weeks correspond to four generation equivalents.</p></div></div>
+  <div id="rpi" class="line"><strong>Figure 7 · <a href="#rpi-classes">Table 6</a></strong><div><h3>Read the Reproductive Persistence Index</h3><p>The map groups locations by how long modeled intensity remained above the reproductive-intensity threshold. For example, 12 consecutive weeks above the threshold correspond to four 21-day generation equivalents.</p></div></div>
   <figure class="chart rpi-map" id="rpi-map">
 <a href="assets/rpi_class.webp" class="enlarge" aria-label="Enlarge the updated RPI map">
 <img src="assets/rpi_class.webp" width="2048" height="1582" loading="lazy" alt="Reproductive Persistence Index classes across the Americas and Caribbean. Gray denotes Transient/Sink, tan Seasonal, orange Multi-Season, and green Endemic Core."><span>Enlarge</span></a>
 <figcaption><strong>Updated RPI map.</strong> This is a revised version of Figure 7 from the <a href="https://doi.org/10.1093/jee/toag381">paper</a>. The four classes describe modeled persistence potential. They do not confirm local establishment. <a href="assets/rpi_class.webp" download="rpi_class.webp">Download map (WebP)</a></figcaption>
 </figure>
+  <section id="rpi-classes" aria-labelledby="rpi-title">
+    <h3 id="rpi-title">Reproductive Persistence Index classes <span>Table 6</span></h3>
+    <p id="rpi-definition">The Reproductive Persistence Index (RPI) represents the longest consecutive period during which model-estimated intensity exceeded the empirically defined reproductive-intensity threshold, expressed in 21-day generation equivalents. Classes were defined <em>a priori</em> to distinguish durations of potential reproductive persistence.</p>
+    <table aria-labelledby="rpi-title" aria-describedby="rpi-definition" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader">RPI class</th>
+          <th scope="col" role="columnheader">Generation equivalents</th>
+          <th scope="col" role="columnheader">Approx. duration</th>
+          <th scope="col" role="columnheader">Interpretation</th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        <tr role="row">
+          <th scope="row" role="rowheader"><span class="swatch transient" aria-hidden="true"></span>Transient/Sink</th>
+          <td role="cell"><span aria-hidden="true">Generation equivalents</span>&lt; 3</td>
+          <td role="cell"><span aria-hidden="true">Approx. duration</span>&lt; 63 days</td>
+          <td role="cell">Short-term persistence only</td>
+        </tr>
+        <tr role="row">
+          <th scope="row" role="rowheader"><span class="swatch seasonal" aria-hidden="true"></span>Seasonal</th>
+          <td role="cell"><span aria-hidden="true">Generation equivalents</span>3 to &lt; 8</td>
+          <td role="cell"><span aria-hidden="true">Approx. duration</span>63 to &lt; 168 days</td>
+          <td role="cell">Sustained seasonal persistence</td>
+        </tr>
+        <tr role="row">
+          <th scope="row" role="rowheader"><span class="swatch multi-season" aria-hidden="true"></span>Multi-Season</th>
+          <td role="cell"><span aria-hidden="true">Generation equivalents</span>8 to &lt; 15</td>
+          <td role="cell"><span aria-hidden="true">Approx. duration</span>168 to &lt; 315 days</td>
+          <td role="cell">Extended persistence across seasons</td>
+        </tr>
+        <tr role="row">
+          <th scope="row" role="rowheader"><span class="swatch endemic" aria-hidden="true"></span>Endemic Core</th>
+          <td role="cell"><span aria-hidden="true">Generation equivalents</span>≥ 15</td>
+          <td role="cell"><span aria-hidden="true">Approx. duration</span>≥ 315 days</td>
+          <td role="cell">Near year-round persistence</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
   <div id="walkthrough" class="line"><strong>R walkthrough</strong><div><h3>Follow the analysis with simulated detections</h3>
     <p>This simplified walkthrough illustrates the main steps with <a href="https://osf.io/uvqmw/files/2aj5h">simulated points</a> and <a href="https://osf.io/uvqmw/files/zsnq4">study boundaries</a>. Original premise locations are confidential.</p>
     <div class="story"><a href="simulation.html">Simulate reports</a><a href="spatial_domain.html">Build the mesh</a><a href="response.html">Construct responses</a><a href="model.html">Examine the model</a></div>

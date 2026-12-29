@@ -28,6 +28,7 @@ git diff --check
 ## Source files
 
 - Edit the homepage in `index.qmd`. The RPI caption, lesson text, citation downloads, and navigation are in `website/build.py`.
+- The Figure 6 examples stay visible until the next featured week. The week displayed beside the controls always follows the maps. Edit the default Figure 6B example and Table 6 in `index.qmd`, and the examples for 6A and 6C in `website/assets/player.js`.
 - The displayed [RPI map](https://geoepi.github.io/hominivorax-geostat/#rpi) is an author-supplied update to Figure 7. The homepage and its download link use the same `website/assets/rpi_class.webp` file. Keep the distinction from the paper clear.
 - The four original tutorial QMD files remain at the repository root. The files in `website/frozen/` preserve their reviewed HTML output. The plots retain their existing paths under `docs/`. When refreshing an example, update the saved output and plots together, then check the lesson against the new render.
 - The player reads the first 212 weekly pairs in `images/animation.gif` (2022-W01 through 2026-W04). The last eight frames repeat the opening weeks. The WebP reference frames in `website/assets/` let the player jump to a week quickly. If the animation changes, regenerate those frames, check the date sequence and update the player before publication.

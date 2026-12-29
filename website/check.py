@@ -26,9 +26,15 @@ for name,page in pages.items():
         assert {'fig-compare','maps','site-contents','external-resources','cite','rpi','walkthrough'} <= set(page.xpath('//@id'))
         title=page.xpath('//*[@id="main-title"]')[0]
         assert not any(node.text_content().strip() for node in title.itersiblings(preceding=True))
+        assert not title.xpath('following-sibling::p')
+        assert page.xpath('//figure[@id="maps"]/figcaption//a[@href="#rpi"]')
+        assert page.xpath('//*[@id="example-week"]/@href')==['?week=2024-W30#maps']
         assert page.xpath('//*[@id="cite"]//em[text()="Journal of Economic Entomology"]')
         assert page.xpath('//figure[@id="rpi-map"]//img[@alt]/@src')==[rpi]
         assert page.xpath('//figure[@id="rpi-map"]//a[@download]/@href')==[rpi]
+        rows=page.xpath('//figure[@id="rpi-map"]/following-sibling::*[1][@id="rpi-classes"]//table/tbody/tr')
+        assert [row.find('th').text_content().strip() for row in rows]==['Transient/Sink','Seasonal','Multi-Season','Endemic Core']
+        assert all(row.xpath('./th[@scope="row"]/span[contains(@class,"swatch")]') and len(row.findall('td'))==3 for row in rows)
     ids=page.xpath('//@id')
     assert len(ids)==len(set(ids)),[name,[key for key,count in collections.Counter(ids).items() if count>1]]
     for u in page.xpath('//@href|//@src'):
@@ -60,7 +66,7 @@ for url,_,_,_ in records:
     assert f.path in active
     if f.fragment:assert f.fragment in pages[f.path].xpath('//@id'),url
 targets=[row[0] for row in records]
-assert 'index.html#rpi-map' in targets and active <= set(targets)
+assert active | {'index.html#rpi-map','index.html#rpi-classes'} <= set(targets)
 assert [row['href'] for row in json.loads((dist/'search.json').read_text(encoding='utf-8'))]==targets
 assert 'guide.html' not in (dist/'sitemap.xml').read_text(encoding='utf-8')
 assert len([a for a in (dist/'assets/humphreys-article.ris').read_text(encoding='utf-8').splitlines() if a.startswith('AU  - ')])==11
